@@ -1,0 +1,307 @@
+import type { HitJudgment } from './types';
+
+export class WorkoutAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private muted = false;
+
+  private lastQuarterBeatIndex = -1;
+
+  public ensureInitialized(): void {
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : 0.72;
+      this.masterGain.connect(this.ctx.destination);
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.72, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  public resetBeatTracker(): void {
+    this.lastQuarterBeatIndex = -1;
+  }
+
+  /**
+   * Drives a punchy electronic workout groove synced to exact songBeat.
+   */
+  public updateBeatGroove(songBeat: number): void {
+    if (!this.ctx || !this.masterGain || this.muted || songBeat < 0) return;
+
+    const sixteenth = Math.floor(songBeat * 4);
+    if (sixteenth <= this.lastQuarterBeatIndex) return;
+    this.lastQuarterBeatIndex = sixteenth;
+
+    const stepInBar = sixteenth % 16;
+    const now = this.ctx.currentTime;
+
+    // 4-on-the-floor electronic workout kick (steps 0, 4, 8, 12)
+    if (stepInBar % 4 === 0) {
+      this.triggerKick(now, stepInBar === 0 ? 0.42 : 0.34);
+    }
+
+    // Crisp combat snare on beats 2 & 4 (steps 4 & 12)
+    if (stepInBar === 4 || stepInBar === 12) {
+      this.triggerSnare(now, 0.22);
+    }
+
+    // Driving off-beat hi-hat (steps 2, 6, 10, 14) + subtle ghost hat
+    if (stepInBar % 2 === 0) {
+      const open = stepInBar % 4 === 2;
+      this.triggerHiHat(now, open ? 0.1 : 0.045, open ? 0.08 : 0.035);
+    }
+
+    // Pumping bass synth pulse on off-beats
+    if (stepInBar === 2 || stepInBar === 6 || stepInBar === 10 || stepInBar === 14) {
+      const notes = [55, 55, 65.41, 49]; // A1, A1, C2, G1
+      const freq = notes[Math.floor(sixteenth / 16) % notes.length];
+      this.triggerBassNote(now, freq, 0.15);
+    }
+  }
+
+  private triggerKick(time: number, gainLevel: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(145, time);
+    osc.frequency.exponentialRampToValueAtTime(42, time + 0.11);
+
+    gain.gain.setValueAtTime(gainLevel, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.18);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.19);
+  }
+
+  private triggerSnare(time: number, gainLevel: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const bufferSize = Math.floor(this.ctx.sampleRate * 0.11);
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+    }
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 1100;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(gainLevel, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.11);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    noise.start(time);
+  }
+
+  private triggerHiHat(time: number, gainLevel: number, dur: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const bufferSize = Math.floor(this.ctx.sampleRate * dur);
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.3));
+    }
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 6500;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(gainLevel, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+
+    src.connect(hp);
+    hp.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(time);
+  }
+
+  private triggerBassNote(time: number, freq: number, gainLevel: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq, time);
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(340, time);
+    lp.frequency.exponentialRampToValueAtTime(110, time + 0.14);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(gainLevel, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.15);
+
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.16);
+  }
+
+  /**
+   * Visceral leather focus-mitt slap + low punch thump scaled by real punch velocity.
+   */
+  public playPunchImpact(judgment: HitJudgment, speedMps: number, powerPad: boolean): void {
+    this.ensureInitialized();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+
+    const now = this.ctx.currentTime;
+
+    if (judgment === 'WRONG_HAND' || judgment === 'WEAK') {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(110, now);
+      osc.frequency.exponentialRampToValueAtTime(55, now + 0.12);
+      gain.gain.setValueAtTime(0.25, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.14);
+      return;
+    }
+
+    const intensity = Math.min(1.25, 0.55 + speedMps / 7.5);
+
+    // 1. Heavy bag / focus pad sub-body thump
+    const bodyOsc = this.ctx.createOscillator();
+    const bodyGain = this.ctx.createGain();
+    bodyOsc.type = 'sine';
+    bodyOsc.frequency.setValueAtTime(powerPad ? 195 : 165, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(powerPad ? 38 : 48, now + 0.14);
+
+    bodyGain.gain.setValueAtTime(0.55 * intensity, now);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + (powerPad ? 0.24 : 0.16));
+    bodyOsc.connect(bodyGain);
+    bodyGain.connect(this.masterGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.25);
+
+    // 2. Leather mitt crack transient (bandpass noise burst)
+    const snapLen = Math.floor(this.ctx.sampleRate * 0.085);
+    const buf = this.ctx.createBuffer(1, snapLen, this.ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < snapLen; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (snapLen * 0.24));
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = judgment === 'PERFECT' ? 2400 : 1750;
+    bp.Q.value = 1.2;
+
+    const snapGain = this.ctx.createGain();
+    snapGain.gain.setValueAtTime(0.48 * intensity, now);
+    snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+    noise.connect(bp);
+    bp.connect(snapGain);
+    snapGain.connect(this.masterGain);
+    noise.start(now);
+
+    // 3. Harmonic confirmation ping on PERFECT or Power Target
+    if (judgment === 'PERFECT' || powerPad) {
+      const ping = this.ctx.createOscillator();
+      const pingGain = this.ctx.createGain();
+      ping.type = 'triangle';
+      ping.frequency.setValueAtTime(powerPad ? 659.25 : 523.25, now);
+      ping.frequency.exponentialRampToValueAtTime(powerPad ? 987.77 : 783.99, now + 0.09);
+      pingGain.gain.setValueAtTime(0.16, now);
+      pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      ping.connect(pingGain);
+      pingGain.connect(this.masterGain);
+      ping.start(now);
+      ping.stop(now + 0.15);
+    }
+  }
+
+  public playDodgeOutcome(cleared: boolean): void {
+    this.ensureInitialized();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    if (cleared) {
+      // Crisp uplifting two-note chime
+      [523.25, 659.25].forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const g = this.ctx!.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+        g.gain.setValueAtTime(0.18, now + idx * 0.055);
+        g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.18);
+        osc.connect(g);
+        g.connect(this.masterGain!);
+        osc.start(now + idx * 0.055);
+        osc.stop(now + idx * 0.055 + 0.19);
+      });
+    } else {
+      // Low warning buzz on wall hit
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(92, now);
+      osc.frequency.linearRampToValueAtTime(68, now + 0.22);
+      g.gain.setValueAtTime(0.24, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    }
+  }
+
+  /**
+   * Classic metallic boxing ring bell for round start & round finish!
+   */
+  public playRingBell(strikes = 1): void {
+    this.ensureInitialized();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    for (let s = 0; s < strikes; s++) {
+      const t0 = now + s * 0.22;
+      [880, 1318.5, 2093, 2793].forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const g = this.ctx!.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
+        g.gain.setValueAtTime(0.18 / (idx + 1), t0);
+        g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.65);
+        osc.connect(g);
+        g.connect(this.masterGain!);
+        osc.start(t0);
+        osc.stop(t0 + 0.68);
+      });
+    }
+  }
+}

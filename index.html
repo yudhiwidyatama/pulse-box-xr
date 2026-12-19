@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0f17'/%3E%3Ccircle cx='24' cy='32' r='13' fill='none' stroke='%230ea5e9' stroke-width='5'/%3E%3Ccircle cx='40' cy='32' r='13' fill='none' stroke='%23f97316' stroke-width='5'/%3E%3C/svg%3E" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>PULSE BOX XR — Meta Quest 3 Mixed Reality &amp; VR Boxing Fitness</title>
+    <meta
+      name="description"
+      content="Beat-synced Meta Quest 3 WebXR boxing workout game inspired by FitXR and Les Mills Bodycombat, featuring directional jabs, hooks, uppercuts, head-tracked squats, and Color Passthrough Mixed Reality."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D WebGL / WebXR Viewport -->
+      <div id="canvas-container" aria-label="3D Boxing Arena Viewport"></div>
+
+      <!-- Simulated Room Backdrop when previewing Mixed Reality Passthrough on Desktop -->
+      <div id="desktop-mr-backdrop" class="mr-backdrop hidden" aria-hidden="true">
+        <div class="mr-room-hint">QUEST 3 COLOR PASSTHROUGH PREVIEW (TRANSPARENT AR LAYER)</div>
+      </div>
+
+      <!-- Obstacle Wall Hit Vignette -->
+      <div id="wall-hit-flash" class="wall-flash" aria-hidden="true"></div>
+
+      <!-- Top Live Workout Telemetry Bar -->
+      <header id="hud-topbar" class="hud-topbar" data-ui-interactive="true">
+        <div class="hud-brand">
+          <span class="brand-mark">PULSE BOX</span>
+          <span class="brand-xr">XR</span>
+          <span id="xr-status-chip" class="status-chip">CHECKING XR</span>
+        </div>
+
+        <div id="live-metrics" class="hud-metrics hidden">
+          <div class="metric-item">
+            <span class="metric-label">SCORE</span>
+            <span id="hud-score" class="metric-val">0</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">STREAK</span>
+            <span id="hud-combo" class="metric-val accent-cyan">0 <small>1x</small></span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">ROUND</span>
+            <span id="hud-timer" class="metric-val">1:35</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">BURN</span>
+            <span id="hud-kcal" class="metric-val accent-orange">0.0 kcal</span>
+          </div>
+          <div class="metric-item hide-mobile">
+            <span class="metric-label">VELOCITY</span>
+            <span id="hud-speed" class="metric-val">0.0 m/s</span>
+          </div>
+        </div>
+
+        <div class="hud-actions">
+          <button
+            id="btn-toggle-env"
+            type="button"
+            class="ctrl-btn"
+            title="Switch between Full VR Combat Gym and Quest 3 Mixed Reality Passthrough"
+          >
+            Mode: VR Gym
+          </button>
+          <button
+            id="btn-auto-coach"
+            type="button"
+            class="ctrl-btn"
+            title="Toggle AI Auto-Coach to watch combos execute automatically"
+          >
+            Auto-Coach: Off
+          </button>
+          <button
+            id="btn-calibrate"
+            type="button"
+            class="ctrl-btn hide-mobile"
+            title="Calibrate standing player height (Shortcut: R or Quest Y/B)"
+          >
+            Calibrate (1.68m)
+          </button>
+          <button id="btn-mute" type="button" class="ctrl-btn" title="Toggle Workout Audio">
+            Sound: On
+          </button>
+          <button id="btn-stop-round" type="button" class="ctrl-btn btn-danger hidden">
+            End Round
+          </button>
+        </div>
+      </header>
+
+      <!-- Center Countdown / Live Callout Banner -->
+      <div id="center-callout" class="center-callout hidden" aria-live="polite"></div>
+
+      <!-- Lobby / Launch Drawer -->
+      <main id="lobby-panel" class="lobby-panel" data-ui-interactive="true">
+        <section class="lobby-card">
+          <div class="lobby-header">
+            <p class="eyebrow">META QUEST 3 FITNESS BOXING</p>
+            <h1>PULSE BOX XR</h1>
+            <p class="lead">
+              Beat-driven directional pads and head-tracked squat &amp; slip barriers modeled after
+              FitXR and Les Mills Bodycombat.
+            </p>
+          </div>
+
+          <div class="routine-section">
+            <div class="section-heading">
+              <h2>Select Workout Routine</h2>
+              <span id="selected-bpm-tag" class="mono-tag">126 BPM · 95s</span>
+            </div>
+            <div id="routine-list" class="routine-list" role="radiogroup" aria-label="Workout Routines"></div>
+          </div>
+
+          <div class="launch-stack">
+            <div class="xr-launch-row">
+              <button id="btn-enter-mr" type="button" class="btn-primary btn-mr">
+                <span class="btn-title">Quest 3 Mixed Reality</span>
+                <span id="mr-subtext" class="btn-sub">Color Passthrough (immersive-ar)</span>
+              </button>
+              <button id="btn-enter-vr" type="button" class="btn-primary btn-vr">
+                <span class="btn-title">Quest 3 Full VR</span>
+                <span id="vr-subtext" class="btn-sub">3D Combat Studio (immersive-vr)</span>
+              </button>
+            </div>
+
+            <button id="btn-play-desktop" type="button" class="btn-secondary-play">
+              Start Interactive 3D Workout (Browser Preview)
+            </button>
+          </div>
+
+          <p id="status-notice" class="status-notice hidden" role="status"></p>
+
+          <div class="guide-strip">
+            <div class="glove-legend">
+              <span class="legend-item"><i class="dot dot-left"></i>Left Glove (Jab / L-Hook / L-Upper)</span>
+              <span class="legend-item"><i class="dot dot-right"></i>Right Glove (Cross / R-Hook / R-Upper)</span>
+            </div>
+            <div class="quest-tip">
+              <strong>On Meta Quest 3:</strong> Open this URL in Meta Quest Browser, choose Mixed Reality or Full VR, and press <code>Y</code> or <code>B</code> anytime to calibrate your standing height.
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Interactive Desktop / Touch Boxing Action Bar during Active Round -->
+      <footer id="desktop-controls-bar" class="desktop-bar hidden" data-ui-interactive="true">
+        <div class="bar-group left-hand-group">
+          <button id="act-left-hook" type="button" class="pad-btn btn-left">
+            <kbd>D</kbd> L-Hook →
+          </button>
+          <button id="act-left-jab" type="button" class="pad-btn btn-left">
+            <kbd>F</kbd> Jab
+          </button>
+          <button id="act-left-upper" type="button" class="pad-btn btn-left">
+            <kbd>C</kbd> L-Upper ↑
+          </button>
+        </div>
+
+        <div class="bar-group stance-group">
+          <button id="act-slip-left" type="button" class="pad-btn btn-dodge">
+            <kbd>Q</kbd> ← Slip L
+          </button>
+          <button id="act-squat" type="button" class="pad-btn btn-dodge">
+            <kbd>Space</kbd> Squat ↓
+          </button>
+          <button id="act-slip-right" type="button" class="pad-btn btn-dodge">
+            <kbd>E</kbd> Slip R →
+          </button>
+        </div>
+
+        <div class="bar-group right-hand-group">
+          <button id="act-right-cross" type="button" class="pad-btn btn-right">
+            <kbd>J</kbd> Cross
+          </button>
+          <button id="act-right-hook" type="button" class="pad-btn btn-right">
+            <kbd>K</kbd> ← R-Hook
+          </button>
+          <button id="act-right-upper" type="button" class="pad-btn btn-right">
+            <kbd>M</kbd> R-Upper ↑
+          </button>
+        </div>
+      </footer>
+
+      <!-- Post-Workout Summary Modal -->
+      <section id="summary-modal" class="summary-modal hidden" data-ui-interactive="true" aria-labelledby="summary-title">
+        <div class="summary-card">
+          <p class="eyebrow">WORKOUT COMPLETE</p>
+          <h2 id="summary-title">Round Telemetry</h2>
+          <p id="summary-routine-name" class="summary-sub">Bodycombat HIIT</p>
+
+          <div class="summary-stats-grid">
+            <div class="stat-tile">
+              <span class="stat-label">FINAL SCORE</span>
+              <strong id="sum-score" class="stat-num">0</strong>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-label">STRIKE ACCURACY</span>
+              <strong id="sum-accuracy" class="stat-num accent-cyan">100%</strong>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-label">MAX STREAK</span>
+              <strong id="sum-streak" class="stat-num">0</strong>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-label">PEAK VELOCITY</span>
+              <strong id="sum-speed" class="stat-num">0.0 m/s</strong>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-label">SQUATS &amp; DODGES</span>
+              <strong id="sum-dodges" class="stat-num accent-green">0 / 0</strong>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-label">EST. ENERGY</span>
+              <strong id="sum-kcal" class="stat-num accent-orange">0.0 kcal</strong>
+            </div>
+          </div>
+
+          <div class="summary-actions">
+            <button id="btn-replay" type="button" class="btn-primary btn-vr">
+              <span class="btn-title">Punch Again</span>
+            </button>
+            <button id="btn-back-lobby" type="button" class="btn-outline">
+              Change Routine
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
