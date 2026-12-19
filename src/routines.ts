@@ -1,4 +1,4 @@
-import type { RoutineStep, WorkoutRoutine } from './types';
+import type { LaneIndex, RoutineStep, WorkoutOptions, WorkoutRoutine } from './types';
 
 interface ComboPhrase {
   callout: string;
@@ -390,3 +390,59 @@ export function generateEndlessPhrase(
   const steps = phrase.steps.map((s) => ({ ...s, beat: startBeat + s.beat }));
   return { steps, nextBeat: startBeat + phrase.lengthBeats };
 }
+
+function mirrorCalloutText(text: string): string {
+  // Use placeholder tokens so LEFT and RIGHT swap cleanly without double-replacing
+  return text
+    .replace(/\bLEFT\b/gi, '__R_WORD__')
+    .replace(/\bRIGHT\b/gi, 'LEFT')
+    .replace(/__R_WORD__/g, 'RIGHT')
+    .replace(/←/g, '__R_ARR__')
+    .replace(/→/g, '←')
+    .replace(/__R_ARR__/g, '→');
+}
+
+/**
+ * Applies Fitness Boxing stance mirroring (Orthodox <-> Southpaw) and
+ * Action Assist / Sit Fit filters right before a step spawns.
+ * Returns null if the obstacle is disabled by the player's settings.
+ */
+export function transformStepForWorkout(
+  step: RoutineStep,
+  options: WorkoutOptions,
+  isSouthpaw: boolean
+): RoutineStep | null {
+  const squatsAllowed = options.allowSquats && !options.sitFitMode;
+  const slipsAllowed = options.allowSlips && !options.sitFitMode;
+
+  if (step.kind === 'obstacle') {
+    if (step.obstacleType === 'duck' && !squatsAllowed) return null;
+    if (
+      (step.obstacleType === 'slip-left' || step.obstacleType === 'slip-right') &&
+      !slipsAllowed
+    ) {
+      return null;
+    }
+
+    const obstacleType =
+      isSouthpaw && step.obstacleType === 'slip-left'
+        ? 'slip-right'
+        : isSouthpaw && step.obstacleType === 'slip-right'
+          ? 'slip-left'
+          : step.obstacleType;
+
+    const callout =
+      step.callout && isSouthpaw ? mirrorCalloutText(step.callout) : step.callout;
+
+    return { ...step, obstacleType, callout };
+  }
+
+  const hand = isSouthpaw ? (step.hand === 'left' ? 'right' : 'left') : step.hand;
+  const lane = (isSouthpaw ? 3 - step.lane : step.lane) as LaneIndex;
+  const tier = !options.allowBodyShots && step.tier === 'body' ? 'head' : step.tier;
+  const callout =
+    step.callout && isSouthpaw ? mirrorCalloutText(step.callout) : step.callout;
+
+  return { ...step, hand, lane, tier, callout };
+}
+

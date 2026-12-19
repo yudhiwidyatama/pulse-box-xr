@@ -969,6 +969,186 @@ body {
   justify-content: center;
 }
 
+/* Fitness Boxing Options Strip (Stance Flip & Action Assist / Sit Fit) */
+.fitness-options-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  background: hsla(217, 22%, 12%, 0.68);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0.42rem 0.62rem;
+}
+
+.opt-group {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+}
+
+.opt-label {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.opt-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.opt-pill {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  background: hsla(216, 20%, 16%, 0.75);
+  color: var(--text-secondary);
+  border-radius: 5px;
+  padding: 0.2rem 0.48rem;
+  font-family: var(--font-sans);
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.opt-pill:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.opt-pill.active {
+  background: hsla(199, 89%, 49%, 0.2);
+  border-color: hsla(199, 89%, 56%, 0.52);
+  color: var(--lead-cyan-bright);
+}
+
+.opt-pill.active-sit {
+  background: hsla(160, 84%, 40%, 0.22);
+  border-color: hsla(160, 84%, 48%, 0.55);
+  color: hsl(160, 84%, 64%);
+}
+
+.opt-pill:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+/* Daily Streak Calendar & Missions Strip */
+.streak-strip,
+.summary-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  background: hsla(218, 24%, 11%, 0.72);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0.46rem 0.66rem;
+}
+
+.streak-left {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.streak-badge {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--power-gold);
+  background: hsla(45, 93%, 52%, 0.14);
+  border: 1px solid hsla(45, 93%, 52%, 0.36);
+  border-radius: 5px;
+  padding: 0.16rem 0.44rem;
+  white-space: nowrap;
+}
+
+.stamp-row {
+  display: flex;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.day-stamp {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: hsla(216, 18%, 18%, 0.7);
+  border: 1px solid var(--border-subtle);
+}
+
+.day-stamp.today {
+  border-color: hsla(199, 89%, 58%, 0.65);
+  color: var(--text-primary);
+}
+
+.day-stamp.stamped {
+  background: hsla(160, 84%, 40%, 0.28);
+  border-color: hsl(160, 84%, 52%);
+  color: hsl(160, 84%, 72%);
+}
+
+.missions-row {
+  display: flex;
+  align-items: center;
+  gap: 0.32rem;
+  flex-wrap: wrap;
+}
+
+.mission-chip {
+  flex: 1;
+  min-width: 118px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  font-size: 0.66rem;
+  color: var(--text-secondary);
+  background: hsla(217, 22%, 15%, 0.7);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 0.18rem 0.44rem;
+}
+
+.mission-chip strong {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.mission-chip.done {
+  border-color: hsla(160, 84%, 48%, 0.45);
+  background: hsla(160, 84%, 38%, 0.16);
+  color: hsl(160, 84%, 72%);
+}
+
+.mission-chip.done strong {
+  color: hsl(160, 84%, 72%);
+}
+
+.lifetime-note {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
 @media (max-width: 760px) {
   .pc-launch-row,
   .jc-pair-grid {

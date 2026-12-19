@@ -2,9 +2,21 @@ import './style.css';
 import * as THREE from 'three';
 import { CombatArena, SPAWN_Z, STRIKE_ZONE_Z } from './arena';
 import { WorkoutAudioEngine } from './audio';
+import { CoachVoice } from './coachVoice';
 import { JoyConManager } from './joycon';
 import type { JoyConPunchEvent, JoyConSensitivity } from './joycon';
-import { generateEndlessPhrase, WORKOUT_ROUTINES } from './routines';
+import {
+  getProgressSnapshot,
+  loadWorkoutOptions,
+  recordCompletedWorkout,
+  saveWorkoutOptions,
+} from './progress';
+import type { ProgressSnapshot } from './progress';
+import {
+  generateEndlessPhrase,
+  transformStepForWorkout,
+  WORKOUT_ROUTINES,
+} from './routines';
 import { SpatialHud } from './spatialHud';
 import { TargetAndObstacleManager } from './targets';
 import type {
@@ -15,6 +27,8 @@ import type {
   PunchType,
   RoutineStep,
   SessionStats,
+  StanceMode,
+  WorkoutOptions,
   WorkoutRoutine,
 } from './types';
 import { QuestBoxingRig } from './xrRig';
@@ -30,7 +44,14 @@ class PulseBoxXrApp {
   private readonly joycon: JoyConManager;
   private readonly targetManager: TargetAndObstacleManager;
   private readonly audio: WorkoutAudioEngine;
+  private readonly coachVoice: CoachVoice;
   private readonly spatialHud: SpatialHud;
+
+  private workoutOptions: WorkoutOptions = loadWorkoutOptions();
+  private progressSnapshot: ProgressSnapshot = getProgressSnapshot();
+  private activeSouthpaw = false;
+  private nextStanceSwitchSec = Infinity;
+  private announcedTenSec = false;
 
   private xrSupport: XrSupportInfo = {
     webxrAvailable: false,
@@ -77,8 +98,26 @@ class PulseBoxXrApp {
   private readonly btnToggleEnv = document.getElementById('btn-toggle-env') as HTMLButtonElement;
   private readonly btnAutoCoach = document.getElementById('btn-auto-coach') as HTMLButtonElement;
   private readonly btnCalibrate = document.getElementById('btn-calibrate') as HTMLButtonElement;
+  private readonly btnVoice = document.getElementById('btn-voice') as HTMLButtonElement;
   private readonly btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
   private readonly btnStopRound = document.getElementById('btn-stop-round') as HTMLButtonElement;
+
+  // Fitness Boxing Options & Progress Elements
+  private readonly optStanceOrthodox = document.getElementById('opt-stance-orthodox') as HTMLButtonElement;
+  private readonly optStanceSouthpaw = document.getElementById('opt-stance-southpaw') as HTMLButtonElement;
+  private readonly optStanceAuto = document.getElementById('opt-stance-auto') as HTMLButtonElement;
+  private readonly optAssistSquats = document.getElementById('opt-assist-squats') as HTMLButtonElement;
+  private readonly optAssistSlips = document.getElementById('opt-assist-slips') as HTMLButtonElement;
+  private readonly optAssistBody = document.getElementById('opt-assist-body') as HTMLButtonElement;
+  private readonly optSitFit = document.getElementById('opt-sit-fit') as HTMLButtonElement;
+
+  private readonly elLobbyStreakBadge = document.getElementById('lobby-streak-badge')!;
+  private readonly elLobbyCalendarRow = document.getElementById('lobby-calendar-row')!;
+  private readonly elLobbyMissionsRow = document.getElementById('lobby-missions-row')!;
+  private readonly elSumStreakBadge = document.getElementById('sum-streak-badge')!;
+  private readonly elSumCalendarRow = document.getElementById('sum-calendar-row')!;
+  private readonly elSumMissionsRow = document.getElementById('sum-missions-row')!;
+  private readonly elSumLifetimeNote = document.getElementById('sum-lifetime-note')!;
 
   // Joy-Con Modal Elements
   private readonly elJcLeftStatus = document.getElementById('jc-left-status')!;
@@ -119,12 +158,15 @@ class PulseBoxXrApp {
     this.joycon = new JoyConManager();
     this.targetManager = new TargetAndObstacleManager(this.scene);
     this.audio = new WorkoutAudioEngine();
+    this.coachVoice = new CoachVoice(this.workoutOptions.voiceCoach);
     this.spatialHud = new SpatialHud(this.scene);
 
     this.bindGameCallbacks();
     this.bindJoyConCallbacks();
     this.renderRoutineSelector();
     this.bindDomEvents();
+    this.refreshWorkoutOptionsUi();
+    this.renderProgressUi();
     void this.initXrDetection();
     this.refreshJoyConUiBadges();
 
@@ -588,9 +630,50 @@ class PulseBoxXrApp {
       this.rig.calibrateStandingPose();
     });
 
+    this.btnVoice.addEventListener('click', () => {
+      this.workoutOptions.voiceCoach = !this.workoutOptions.voiceCoach;
+      this.coachVoice.setEnabled(this.workoutOptions.voiceCoach);
+      saveWorkoutOptions(this.workoutOptions);
+      this.refreshWorkoutOptionsUi();
+      if (this.workoutOptions.voiceCoach) {
+        this.coachVoice.speak('Coach voice ready.', true);
+      }
+    });
+
+    const setStanceMode = (mode: StanceMode) => {
+      this.workoutOptions.stanceMode = mode;
+      saveWorkoutOptions(this.workoutOptions);
+      this.refreshWorkoutOptionsUi();
+    };
+    this.optStanceOrthodox.addEventListener('click', () => setStanceMode('orthodox'));
+    this.optStanceSouthpaw.addEventListener('click', () => setStanceMode('southpaw'));
+    this.optStanceAuto.addEventListener('click', () => setStanceMode('auto-switch'));
+
+    this.optAssistSquats.addEventListener('click', () => {
+      this.workoutOptions.allowSquats = !this.workoutOptions.allowSquats;
+      saveWorkoutOptions(this.workoutOptions);
+      this.refreshWorkoutOptionsUi();
+    });
+    this.optAssistSlips.addEventListener('click', () => {
+      this.workoutOptions.allowSlips = !this.workoutOptions.allowSlips;
+      saveWorkoutOptions(this.workoutOptions);
+      this.refreshWorkoutOptionsUi();
+    });
+    this.optAssistBody.addEventListener('click', () => {
+      this.workoutOptions.allowBodyShots = !this.workoutOptions.allowBodyShots;
+      saveWorkoutOptions(this.workoutOptions);
+      this.refreshWorkoutOptionsUi();
+    });
+    this.optSitFit.addEventListener('click', () => {
+      this.workoutOptions.sitFitMode = !this.workoutOptions.sitFitMode;
+      saveWorkoutOptions(this.workoutOptions);
+      this.refreshWorkoutOptionsUi();
+    });
+
     this.btnMute.addEventListener('click', () => {
       const nextMuted = !this.audio.isMuted();
       this.audio.setMuted(nextMuted);
+      this.coachVoice.setMuted(nextMuted);
       this.btnMute.textContent = `Sound: ${nextMuted ? 'Muted' : 'On'}`;
     });
 
@@ -684,9 +767,54 @@ class PulseBoxXrApp {
     this.elStatusNotice.classList.remove('hidden');
   }
 
+  private refreshWorkoutOptionsUi(): void {
+    const o = this.workoutOptions;
+    this.btnVoice.textContent = `Voice: ${o.voiceCoach ? 'On' : 'Off'}`;
+    this.btnVoice.classList.toggle('active-toggle', o.voiceCoach);
+
+    this.optStanceOrthodox.classList.toggle('active', o.stanceMode === 'orthodox');
+    this.optStanceSouthpaw.classList.toggle('active', o.stanceMode === 'southpaw');
+    this.optStanceAuto.classList.toggle('active', o.stanceMode === 'auto-switch');
+
+    this.optAssistSquats.classList.toggle('active', o.allowSquats && !o.sitFitMode);
+    this.optAssistSlips.classList.toggle('active', o.allowSlips && !o.sitFitMode);
+    this.optAssistBody.classList.toggle('active', o.allowBodyShots);
+    this.optAssistSquats.disabled = o.sitFitMode;
+    this.optAssistSlips.disabled = o.sitFitMode;
+    this.optSitFit.classList.toggle('active-sit', o.sitFitMode);
+  }
+
+  private renderProgressUi(): void {
+    const snap = this.progressSnapshot;
+    const streakText = `${snap.streakDays}D STREAK`;
+    this.elLobbyStreakBadge.textContent = streakText;
+    this.elSumStreakBadge.textContent = streakText;
+
+    const stampsHtml = snap.last7Days
+      .map(
+        (d) =>
+          `<span class="day-stamp${d.stamped ? ' stamped' : ''}${d.isToday ? ' today' : ''}" title="${d.date}">${d.stamped ? '✓' : d.label}</span>`
+      )
+      .join('');
+    this.elLobbyCalendarRow.innerHTML = stampsHtml;
+    this.elSumCalendarRow.innerHTML = stampsHtml;
+
+    const missionsHtml = snap.missions
+      .map(
+        (m) =>
+          `<div class="mission-chip${m.done ? ' done' : ''}"><span>${m.label}</span><strong>${m.done ? '✓' : `${m.current}/${m.target}`}</strong></div>`
+      )
+      .join('');
+    this.elLobbyMissionsRow.innerHTML = missionsHtml;
+    this.elSumMissionsRow.innerHTML = missionsHtml;
+
+    this.elSumLifetimeNote.textContent = `LIFETIME: ${snap.lifetime.workouts} rounds · ${snap.lifetime.punches.toLocaleString()} punches · ${snap.lifetime.squats} squats · ${snap.lifetime.kcal.toFixed(1)} kcal`;
+  }
+
   public startWorkout(): void {
     this.audio.ensureInitialized();
     this.audio.resetBeatTracker();
+    this.coachVoice.cancel();
     this.targetManager.clearAll();
     this.autoPunchedTargetIds.clear();
     this.rig.setAutoDodge(false, 0);
@@ -695,6 +823,17 @@ class PulseBoxXrApp {
     this.activeSteps = [...this.selectedRoutine.steps];
     this.nextStepIndex = 0;
     this.endlessCursorBeat = 4;
+
+    this.activeSouthpaw = this.workoutOptions.stanceMode === 'southpaw';
+    this.announcedTenSec = false;
+    if (this.workoutOptions.stanceMode === 'auto-switch') {
+      this.nextStanceSwitchSec =
+        this.selectedRoutine.durationSeconds > 0
+          ? this.selectedRoutine.durationSeconds * 0.5
+          : 45;
+    } else {
+      this.nextStanceSwitchSec = Infinity;
+    }
 
     if (this.selectedRoutine.endless) {
       for (let i = 0; i < 4; i++) {
@@ -724,6 +863,10 @@ class PulseBoxXrApp {
     this.targetManager.clearAll();
     this.rig.setAutoDodge(false, 0);
     this.audio.playRingBell(3);
+    this.coachVoice.speak('Round complete! Great work!', true);
+
+    this.progressSnapshot = recordCompletedWorkout(this.stats);
+    this.renderProgressUi();
 
     this.elDesktopBar.classList.add('hidden');
     this.btnStopRound.classList.add('hidden');
@@ -899,11 +1042,13 @@ class PulseBoxXrApp {
       if (ceilNum !== this.lastCountdownInt && ceilNum > 0) {
         this.lastCountdownInt = ceilNum;
         this.showTransientCallout(`GET IN STANCE · ${ceilNum}`, 0.9);
+        this.coachVoice.speak(String(ceilNum), true);
       }
       if (this.countdownSec <= 0) {
         this.phase = 'playing';
         this.audio.playRingBell(1);
         this.showTransientCallout('BOX!', 0.85);
+        this.coachVoice.speak('Box!', true);
       }
       this.arena.updateBeatPulse((nowSec * 2) % 1, 1);
     } else if (this.phase === 'playing') {
@@ -921,7 +1066,10 @@ class PulseBoxXrApp {
       this.arena.getEnvironmentMode(),
       this.stats,
       this.rig.head,
-      this.rig.isInXr()
+      this.rig.isInXr(),
+      this.activeSouthpaw ? 'SOUTHPAW' : 'ORTHODOX',
+      this.workoutOptions.sitFitMode,
+      this.progressSnapshot.streakDays
     );
 
     // 4b. Toggle XR laser pointers (on in menus/between rounds, off while boxing) & hover feedback
@@ -952,6 +1100,31 @@ class PulseBoxXrApp {
 
     this.stats.kcalBurned += (routine.estimatedKcalPerMin / 60) * dt * 0.42;
 
+    // Fitness Boxing mid-round Stance Flip (Orthodox <-> Southpaw)
+    if (
+      this.workoutOptions.stanceMode === 'auto-switch' &&
+      this.stats.elapsedSeconds >= this.nextStanceSwitchSec
+    ) {
+      this.activeSouthpaw = !this.activeSouthpaw;
+      const nextLabel = this.activeSouthpaw ? 'SOUTHPAW' : 'ORTHODOX';
+      this.stats.currentCallout = `SWITCH STANCE · ${nextLabel}`;
+      this.showTransientCallout(`SWITCH STANCE · ${nextLabel}`, 2.1);
+      this.audio.playDodgeOutcome(true);
+      this.coachVoice.speak(`Switch stance! ${nextLabel}!`, true);
+      this.nextStanceSwitchSec = routine.durationSeconds > 0 ? Infinity : this.stats.elapsedSeconds + 45;
+    }
+
+    // 10-second final push warning for timed rounds
+    if (
+      !this.announcedTenSec &&
+      routine.durationSeconds > 20 &&
+      routine.durationSeconds - this.stats.elapsedSeconds <= 10
+    ) {
+      this.announcedTenSec = true;
+      this.showTransientCallout('FINAL 10 SECONDS · PUSH!', 1.8);
+      this.coachVoice.speak('Ten seconds left! Push!', true);
+    }
+
     const beatsPerSec = routine.bpm / 60;
     const songBeat = this.stats.elapsedSeconds * beatsPerSec;
     const beatPhase = songBeat % 1;
@@ -969,40 +1142,44 @@ class PulseBoxXrApp {
     const leadTimeSec = travelDistance / routine.approachSpeed;
 
     while (this.nextStepIndex < this.activeSteps.length) {
-      const step = this.activeSteps[this.nextStepIndex];
-      const hitTimeSec = step.beat / beatsPerSec;
+      const rawStep = this.activeSteps[this.nextStepIndex];
+      const hitTimeSec = rawStep.beat / beatsPerSec;
 
       if (hitTimeSec - this.stats.elapsedSeconds > leadTimeSec) {
         break;
       }
 
-      if (step.callout) {
-        this.stats.currentCallout = step.callout;
-      }
+      const step = transformStepForWorkout(rawStep, this.workoutOptions, this.activeSouthpaw);
+      if (step) {
+        if (step.callout) {
+          this.stats.currentCallout = step.callout;
+          this.coachVoice.speakCallout(step.callout);
+        }
 
-      if (step.kind === 'target') {
-        this.targetManager.spawnTarget({
-          hand: step.hand,
-          punchType: step.punchType,
-          lane: step.lane,
-          tier: step.tier,
-          power: Boolean(step.power),
-          hitTimeSec,
-          approachSpeed: routine.approachSpeed,
-          calibratedHeight: this.rig.head.calibratedHeight,
-          calibratedCenterX: this.rig.head.calibratedCenterX,
-          songTimeSec: this.stats.elapsedSeconds,
-        });
-      } else {
-        this.targetManager.spawnObstacle({
-          obstacleType: step.obstacleType,
-          hitTimeSec,
-          durationSec: step.durationBeats / beatsPerSec,
-          approachSpeed: routine.approachSpeed,
-          calibratedHeight: this.rig.head.calibratedHeight,
-          calibratedCenterX: this.rig.head.calibratedCenterX,
-          songTimeSec: this.stats.elapsedSeconds,
-        });
+        if (step.kind === 'target') {
+          this.targetManager.spawnTarget({
+            hand: step.hand,
+            punchType: step.punchType,
+            lane: step.lane,
+            tier: step.tier,
+            power: Boolean(step.power),
+            hitTimeSec,
+            approachSpeed: routine.approachSpeed,
+            calibratedHeight: this.rig.head.calibratedHeight,
+            calibratedCenterX: this.rig.head.calibratedCenterX,
+            songTimeSec: this.stats.elapsedSeconds,
+          });
+        } else {
+          this.targetManager.spawnObstacle({
+            obstacleType: step.obstacleType,
+            hitTimeSec,
+            durationSec: step.durationBeats / beatsPerSec,
+            approachSpeed: routine.approachSpeed,
+            calibratedHeight: this.rig.head.calibratedHeight,
+            calibratedCenterX: this.rig.head.calibratedCenterX,
+            songTimeSec: this.stats.elapsedSeconds,
+          });
+        }
       }
 
       this.nextStepIndex += 1;

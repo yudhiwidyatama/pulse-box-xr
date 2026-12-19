@@ -144,7 +144,10 @@ export class SpatialHud {
     envMode: EnvironmentMode,
     stats: SessionStats,
     head: HeadPose,
-    inXr: boolean
+    inXr: boolean,
+    stanceLabel = 'ORTHODOX',
+    sitFit = false,
+    streakDays = 0
   ): void {
     // Anchor HUD height gently above player's calibrated standing line of sight
     this.root.position.set(
@@ -160,7 +163,7 @@ export class SpatialHud {
     if (nowSec - this.lastRedrawTime < 0.05) return;
     this.lastRedrawTime = nowSec;
 
-    this.drawScoreboard(phase, routineName, envMode, stats, head);
+    this.drawScoreboard(phase, routineName, envMode, stats, head, stanceLabel, sitFit, streakDays);
     this.texture.needsUpdate = true;
   }
 
@@ -169,7 +172,10 @@ export class SpatialHud {
     routineName: string,
     envMode: EnvironmentMode,
     stats: SessionStats,
-    head: HeadPose
+    head: HeadPose,
+    activeStanceLabel: string,
+    sitFit: boolean,
+    streakDays: number
   ): void {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, 1024, 360);
@@ -184,26 +190,28 @@ export class SpatialHud {
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Top Header Bar: Routine Name + Environment Badge + Stance Height
+    // Top Header Bar: Routine Name + Stance + Environment Badge + Streak
     ctx.fillStyle = '#94a3b8';
-    ctx.font = '700 21px system-ui, sans-serif';
+    ctx.font = '700 20px system-ui, sans-serif';
     ctx.textAlign = 'left';
+    const sitTag = sitFit ? '  ·  SIT FIT' : '';
     ctx.fillText(
-      `PULSE BOX XR  ·  ${routineName.toUpperCase()}`,
+      `PULSE BOX XR  ·  ${routineName.toUpperCase()}  ·  ${activeStanceLabel}${sitTag}`,
       48,
       54,
-      445
+      525
     );
 
     ctx.textAlign = 'right';
     ctx.fillStyle = envMode === 'passthrough' ? '#34d399' : '#38bdf8';
     const modeLabel =
-      envMode === 'passthrough' ? 'QUEST 3 MR PASSTHROUGH' : 'VR COMBAT STUDIO';
+      envMode === 'passthrough' ? 'MR PASSTHROUGH' : 'VR STUDIO';
+    const streakText = streakDays > 0 ? `  ·  ${streakDays}D STREAK` : '';
     ctx.fillText(
-      `${modeLabel}  ·  STANCE ${head.calibratedHeight.toFixed(2)}m`,
+      `${modeLabel}${streakText}  ·  ${head.calibratedHeight.toFixed(2)}m`,
       976,
       54,
-      445
+      395
     );
 
     // Divider line

@@ -93,6 +93,9 @@
           >
             1.68m
           </button>
+          <button id="btn-voice" type="button" class="ctrl-btn active-toggle" title="Toggle Spoken Coach Callouts">
+            Voice: On
+          </button>
           <button id="btn-mute" type="button" class="ctrl-btn" title="Toggle Workout Audio">
             Sound: On
           </button>
@@ -123,6 +126,34 @@
               <span id="selected-bpm-tag" class="mono-tag">126 BPM · 95s</span>
             </div>
             <div id="routine-list" class="routine-list" role="radiogroup" aria-label="Workout Routines"></div>
+          </div>
+
+          <div class="fitness-options-strip">
+            <div class="opt-group">
+              <span class="opt-label">STANCE</span>
+              <div class="opt-pills" role="group" aria-label="Boxing Stance">
+                <button id="opt-stance-orthodox" type="button" class="opt-pill active">Orthodox</button>
+                <button id="opt-stance-southpaw" type="button" class="opt-pill">Southpaw</button>
+                <button id="opt-stance-auto" type="button" class="opt-pill">Auto-Flip</button>
+              </div>
+            </div>
+            <div class="opt-group">
+              <span class="opt-label">ASSIST</span>
+              <div class="opt-pills" role="group" aria-label="Action Assist">
+                <button id="opt-assist-squats" type="button" class="opt-pill active">Squats</button>
+                <button id="opt-assist-slips" type="button" class="opt-pill active">Slips</button>
+                <button id="opt-assist-body" type="button" class="opt-pill active">Body</button>
+                <button id="opt-sit-fit" type="button" class="opt-pill">Sit Fit</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="streak-strip" aria-label="Daily Streak and Missions">
+            <div class="streak-left">
+              <span id="lobby-streak-badge" class="streak-badge">0D STREAK</span>
+              <div id="lobby-calendar-row" class="stamp-row"></div>
+            </div>
+            <div id="lobby-missions-row" class="missions-row"></div>
           </div>
 
           <div class="launch-stack">
@@ -337,6 +368,15 @@
               <span class="stat-label">EST. ENERGY</span>
               <strong id="sum-kcal" class="stat-num accent-orange">0.0 kcal</strong>
             </div>
+          </div>
+
+          <div class="summary-progress-box">
+            <div class="streak-left">
+              <span id="sum-streak-badge" class="streak-badge">1D STREAK</span>
+              <div id="sum-calendar-row" class="stamp-row"></div>
+            </div>
+            <div id="sum-missions-row" class="missions-row"></div>
+            <p id="sum-lifetime-note" class="lifetime-note"></p>
           </div>
 
           <div class="summary-actions">

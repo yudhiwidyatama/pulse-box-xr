@@ -10,6 +10,17 @@ export type EnvironmentMode = 'vr' | 'passthrough';
 
 export type GamePhase = 'lobby' | 'countdown' | 'playing' | 'paused' | 'summary';
 
+export type StanceMode = 'orthodox' | 'southpaw' | 'auto-switch';
+
+export interface WorkoutOptions {
+  stanceMode: StanceMode;
+  allowSquats: boolean;
+  allowSlips: boolean;
+  allowBodyShots: boolean;
+  sitFitMode: boolean;
+  voiceCoach: boolean;
+}
+
 export type HitJudgment =
   | 'PERFECT'
   | 'GREAT'
