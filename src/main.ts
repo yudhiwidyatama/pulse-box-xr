@@ -924,6 +924,24 @@ class PulseBoxXrApp {
       this.rig.isInXr()
     );
 
+    // 4b. Toggle XR laser pointers (on in menus/between rounds, off while boxing) & hover feedback
+    const pointerMenuActive =
+      this.rig.isInXr() &&
+      (this.phase === 'lobby' || this.phase === 'summary' || this.phase === 'paused');
+    this.rig.setPointerMode(pointerMenuActive);
+
+    const hoveredButtonIds = new Set<'restart' | 'next-routine' | 'toggle-env' | 'calibrate'>();
+    if (pointerMenuActive) {
+      for (const ray of this.rig.getControllerRays()) {
+        const hit = this.spatialHud.raycastButtons(ray.origin, ray.dir);
+        this.rig.updatePointerVisual(ray.index, hit ? hit.distance : null);
+        if (hit) {
+          hoveredButtonIds.add(hit.id);
+        }
+      }
+    }
+    this.spatialHud.setHoveredButtons(hoveredButtonIds);
+
     // 5. Render Scene
     this.renderer.render(this.scene, this.camera);
   }

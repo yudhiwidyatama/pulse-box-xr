@@ -4,7 +4,14 @@ import type { EnvironmentMode, GamePhase, HeadPose, SessionStats } from './types
 interface SpatialButton {
   id: 'restart' | 'next-routine' | 'toggle-env' | 'calibrate';
   mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
   label: string;
+}
+
+export interface SpatialButtonHit {
+  id: SpatialButton['id'];
+  point: THREE.Vector3;
+  distance: number;
 }
 
 export class SpatialHud {
@@ -91,22 +98,41 @@ export class SpatialHud {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(def.x, -0.47, 0.08);
       this.actionGroup.add(mesh);
-      this.spatialButtons.push({ id: def.id, mesh, label: def.label });
+      this.spatialButtons.push({ id: def.id, mesh, material: mat, label: def.label });
+    }
+  }
+
+  public raycastButtons(rayOrigin: THREE.Vector3, rayDir: THREE.Vector3): SpatialButtonHit | null {
+    if (!this.actionGroup.visible) return null;
+    this.raycaster.set(rayOrigin, rayDir);
+    const meshes = this.spatialButtons.map((b) => b.mesh);
+    const hits = this.raycaster.intersectObjects(meshes, false);
+    if (hits.length === 0) return null;
+
+    const found = this.spatialButtons.find((b) => b.mesh === hits[0].object);
+    if (!found) return null;
+    return {
+      id: found.id,
+      point: hits[0].point.clone(),
+      distance: hits[0].distance,
+    };
+  }
+
+  public setHoveredButtons(hoveredIds: ReadonlySet<SpatialButton['id']>): void {
+    for (const btn of this.spatialButtons) {
+      const hovered = this.actionGroup.visible && hoveredIds.has(btn.id);
+      const targetScale = hovered ? 1.08 : 1.0;
+      btn.mesh.scale.set(targetScale, targetScale, 1);
+      btn.material.color.setHex(hovered ? 0xfffbeb : 0xffffff);
+      btn.material.opacity = hovered ? 1.0 : 0.9;
     }
   }
 
   public handleControllerRay(rayOrigin: THREE.Vector3, rayDir: THREE.Vector3): boolean {
-    if (!this.actionGroup.visible) return false;
-    this.raycaster.set(rayOrigin, rayDir);
-    const meshes = this.spatialButtons.map((b) => b.mesh);
-    const hits = this.raycaster.intersectObjects(meshes, false);
-    if (hits.length > 0) {
-      const hitMesh = hits[0].object;
-      const found = this.spatialButtons.find((b) => b.mesh === hitMesh);
-      if (found) {
-        this.onSpatialAction?.(found.id);
-        return true;
-      }
+    const hit = this.raycastButtons(rayOrigin, rayDir);
+    if (hit) {
+      this.onSpatialAction?.(hit.id);
+      return true;
     }
     return false;
   }

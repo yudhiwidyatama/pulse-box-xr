@@ -26,6 +26,22 @@ export interface XrSupportInfo {
 const DEFAULT_STANDING_HEIGHT = 1.68;
 const DUCK_THRESHOLD_METERS = 0.23;
 const SLIP_THRESHOLD_METERS = 0.16;
+const DEFAULT_POINTER_LENGTH = 4.5;
+
+interface XrPointerVisual {
+  group: THREE.Group;
+  beam: THREE.Mesh;
+  beamMat: THREE.MeshBasicMaterial;
+  emitter: THREE.Mesh;
+  reticle: THREE.Mesh;
+  reticleMat: THREE.MeshBasicMaterial;
+}
+
+export interface XrControllerRay {
+  index: number;
+  origin: THREE.Vector3;
+  dir: THREE.Vector3;
+}
 
 export class QuestBoxingRig {
   public readonly root = new THREE.Group();
@@ -38,12 +54,14 @@ export class QuestBoxingRig {
   private leftKnuckleGlow!: THREE.MeshStandardMaterial;
   private rightKnuckleGlow!: THREE.MeshStandardMaterial;
 
-  // XR Controller Grips & Hands
+  // XR Controller Grips, Laser Pointers & Hands
   private readonly xrControllers: THREE.XRTargetRaySpace[] = [];
   private readonly xrGrips: THREE.XRGripSpace[] = [];
   private readonly xrHands: THREE.XRHandSpace[] = [];
+  private readonly pointerVisuals: XrPointerVisual[] = [];
   private readonly controllerSideMap = new Map<number, HandSide>();
   private readonly controllerInputSourceMap = new Map<HandSide, XRInputSource>();
+  private pointerModeEnabled = false;
 
   // Rolling 6-sample velocity buffers (high resilience to single-frame XR jitter)
   private readonly velocityHistory: Record<HandSide, VelocitySample[]> = {
@@ -202,8 +220,15 @@ export class QuestBoxingRig {
     session.addEventListener('end', () => {
       this.activeSession = null;
       this.controllerInputSourceMap.clear();
+      this.controllerSideMap.clear();
+      this.pointerModeEnabled = false;
+      for (const pv of this.pointerVisuals) {
+        pv.group.visible = false;
+      }
       // Detach gloves back onto root for desktop view
       this.root.add(this.leftGloveMesh, this.rightGloveMesh);
+      this.leftGloveMesh.visible = true;
+      this.rightGloveMesh.visible = true;
       this.leftGloveMesh.rotation.set(0, 0, 0);
       this.rightGloveMesh.rotation.set(0, 0, 0);
       this.onSessionStateChange?.(false, preferredMode);
@@ -312,16 +337,46 @@ export class QuestBoxingRig {
       const grip = this.renderer.xr.getControllerGrip(i);
       const hand = this.renderer.xr.getHand(i);
 
-      // Subtle short laser nub for hitting 3D spatial menu buttons between rounds
-      const pointerGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(0, 0, -0.18),
-      ]);
-      const pointerLine = new THREE.Line(
-        pointerGeo,
-        new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.35 })
+      // Full-length laser pointer ray, emitter tip & hit reticle for 3D spatial menus between rounds
+      const pointerGroup = new THREE.Group();
+      pointerGroup.visible = false;
+
+      // Cylinder +Y maps to +Z under rotateX(+PI/2); after translate(0,0,-0.5), base is z=0 and tip is z=-1
+      const beamGeo = new THREE.CylinderGeometry(0.0052, 0.0018, 1, 10, 1, true);
+      beamGeo.rotateX(Math.PI / 2);
+      beamGeo.translate(0, 0, -0.5);
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.scale.set(1, 1, DEFAULT_POINTER_LENGTH);
+      pointerGroup.add(beam);
+
+      // Small glowing emitter sphere right at the controller pointer origin
+      const emitter = new THREE.Mesh(
+        new THREE.SphereGeometry(0.014, 14, 12),
+        new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
       );
-      controller.add(pointerLine);
+      pointerGroup.add(emitter);
+
+      // Glowing reticle dot positioned at button hit point (or subtle ray tip)
+      const reticleMat = new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.95,
+        depthTest: false,
+      });
+      const reticle = new THREE.Mesh(new THREE.SphereGeometry(0.022, 14, 12), reticleMat);
+      reticle.position.set(0, 0, -DEFAULT_POINTER_LENGTH);
+      reticle.visible = false;
+      pointerGroup.add(reticle);
+
+      controller.add(pointerGroup);
+      this.pointerVisuals.push({ group: pointerGroup, beam, beamMat, emitter, reticle, reticleMat });
 
       controller.addEventListener('connected', (event) => {
         const inputSource = (event as unknown as { data: XRInputSource }).data;
@@ -344,6 +399,8 @@ export class QuestBoxingRig {
         // Align glove forward with Quest 3 Touch Plus natural fist angle
         gloveMesh.position.set(0, 0.015, -0.035);
         gloveMesh.rotation.set(-0.32, 0, 0);
+        gloveMesh.visible = !this.pointerModeEnabled;
+        pointerGroup.visible = this.pointerModeEnabled;
       });
 
       controller.addEventListener('disconnected', () => {
@@ -351,6 +408,8 @@ export class QuestBoxingRig {
         if (side) {
           this.controllerInputSourceMap.delete(side);
         }
+        this.controllerSideMap.delete(i);
+        pointerGroup.visible = false;
       });
 
       controller.addEventListener('selectstart', () => {
@@ -367,6 +426,68 @@ export class QuestBoxingRig {
       this.xrGrips.push(grip);
       this.xrHands.push(hand);
       scene.add(controller, grip, hand);
+    }
+  }
+
+  /**
+   * Switches XR controllers between boxing gloves (during active rounds) and
+   * bright laser pointers with reticle dots (in lobby / summary / paused menus).
+   */
+  public setPointerMode(enabled: boolean): void {
+    const active = enabled && this.isInXr();
+    if (this.pointerModeEnabled === active) return;
+    this.pointerModeEnabled = active;
+
+    this.leftGloveMesh.visible = !active;
+    this.rightGloveMesh.visible = !active;
+
+    for (let i = 0; i < this.pointerVisuals.length; i++) {
+      const pv = this.pointerVisuals[i];
+      const connected = this.controllerSideMap.has(i);
+      pv.group.visible = active && connected;
+      if (!active) {
+        pv.reticle.visible = false;
+      }
+    }
+  }
+
+  public getControllerRays(): XrControllerRay[] {
+    if (!this.pointerModeEnabled || !this.isInXr()) return [];
+    const rays: XrControllerRay[] = [];
+    for (let i = 0; i < this.xrControllers.length; i++) {
+      if (!this.controllerSideMap.has(i)) continue;
+      const controller = this.xrControllers[i];
+      const origin = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      controller.getWorldPosition(origin);
+      controller.getWorldQuaternion(quat);
+      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(quat).normalize();
+      rays.push({ index: i, origin, dir });
+    }
+    return rays;
+  }
+
+  public updatePointerVisual(index: number, hitDistance: number | null): void {
+    const pv = this.pointerVisuals[index];
+    if (!pv || !pv.group.visible) return;
+
+    const length =
+      hitDistance !== null
+        ? Math.max(0.2, Math.min(hitDistance, DEFAULT_POINTER_LENGTH))
+        : DEFAULT_POINTER_LENGTH;
+
+    pv.beam.scale.set(1, 1, length);
+
+    if (hitDistance !== null) {
+      pv.beamMat.color.setHex(0xfde047);
+      pv.beamMat.opacity = 0.92;
+      pv.reticle.visible = true;
+      pv.reticle.position.set(0, 0, -length);
+      pv.reticle.scale.setScalar(1.15);
+    } else {
+      pv.beamMat.color.setHex(0x38bdf8);
+      pv.beamMat.opacity = 0.65;
+      pv.reticle.visible = false;
     }
   }
 
