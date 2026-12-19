@@ -286,7 +286,7 @@ body {
   left: 1.05rem;
   bottom: 0.75rem;
   z-index: 9;
-  width: min(528px, calc(100vw - 2.1rem));
+  width: min(468px, calc(100vw - 2.1rem));
   display: flex;
   align-items: center;
 }
@@ -295,6 +295,7 @@ body {
   width: 100%;
   max-height: 100%;
   overflow-y: auto;
+  overflow-x: hidden;
   background: var(--surface-slate);
   backdrop-filter: blur(18px);
   border: 1px solid var(--border-subtle);
@@ -355,13 +356,15 @@ body {
 
 .routine-list {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.34rem;
 }
 
 .routine-option {
   appearance: none;
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
   text-align: left;
   background: hsla(217, 22%, 14%, 0.72);
   border: 1px solid var(--border-subtle);
@@ -383,15 +386,18 @@ body {
 
 .routine-top {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.3rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.06rem;
 }
 
 .routine-name {
   font-weight: 700;
   font-size: 0.8rem;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 .routine-meta {
@@ -401,6 +407,7 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 .routine-desc {
