@@ -1,26 +1,27 @@
-# PULSE BOX XR — Meta Quest 3 Boxing Fitness
+# PULSE BOX XR — Meta Quest 3 & Switch Joy-Con Boxing Fitness
 
-Beat-synced WebXR boxing exercise game engineered for **Meta Quest 3** (VR & Color Passthrough Mixed Reality), modeled after **FitXR** and **Les Mills Bodycombat**.
+Beat-synced WebXR & PC motion boxing exercise game engineered for **Meta Quest 3** (VR & Color Passthrough Mixed Reality) and **PC Browsers with Nintendo Switch Joy-Con (L/R) Controllers**, modeled after **FitXR**, **Les Mills Bodycombat**, and **Fitness Boxing**.
 
-**Live WebXR App (HTTPS — Meta Quest 3 Browser Ready):** https://yudhiwidyatama.github.io/pulse-box-xr/
+**Live WebXR & Joy-Con App (HTTPS):** https://yudhiwidyatama.github.io/pulse-box-xr/
 
 ## Features
 
 - **Meta Quest 3 Mixed Reality (`immersive-ar`) & Full VR (`immersive-vr`)**:
   - Toggle between full-color **Quest 3 Passthrough** (transparent AR canvas with floor stance guides and runway rails anchored in your room) and a 3D **Championship VR Combat Studio**.
+- **PC Browser Mode with Nintendo Switch Joy-Con (L + R) Motion & HD Rumble**:
+  - **Direct 60Hz WebHID 6-Axis IMU Motion** (Chrome, Edge, Brave, Opera): Pair Bluetooth Joy-Con (L) & Joy-Con (R) directly in the browser for real physical air-punching (**G-force velocity scoring**, **Gyro/Accelerometer Jab, Hook & Uppercut detection**, live 3D glove pitch/roll mirroring, synchronized dual-hand squat dip detection, and **Joy-Con HD Rumble** impact pulses).
+  - **Fitness Boxing Smart Angle Assist & Sensitivity Modes**: Choose *Light (1.1G)*, *Standard (1.4G)*, or *Heavy (1.9G)* swing thresholds, plus toggleable *Smart Angle Assist* vs *Strict IMU Form*.
+  - **HTML5 Gamepad API Fallback**: Automatic button, trigger, and flick-stick support in Firefox/Safari or via Steam Input / BetterJoy / Switch Pro Controller.
 - **Directional Punch Physics & Swept Collision**:
-  - **Left Glove (Sky Cyan)** & **Right Glove (Solar Vermilion)** sculpted 3D boxing gloves attached to Meta Quest Touch Plus controllers (with WebXR Hand Tracking fallback).
-  - **Jab / Cross** (front-facing bullseye focus mitts), **Hooks** (angled lateral shields requiring inward arc velocity), **Uppercuts** (downward-tilted pads requiring upward drive velocity), and gold **Power Finisher** pads.
-  - Swept segment-to-sphere collision prevents high-velocity Quest 3 punches from tunneling between frames, paired with rolling 45 ms velocity power scoring and proportional Touch Plus haptics.
-- **Head-Tracked Squats & Side-Slips**:
-  - Automatic standing height calibration on XR session entry (recalibrate anytime with Quest `Y` / `B` button or `R` key).
-  - **Squat Low (`↓`)**, **Slip Left (`←`)**, and **Slip Right (`→`)** barriers turn emerald green live when your head clears the obstacle zone.
+  - **Left Glove (Sky Cyan)** & **Right Glove (Solar Vermilion)** sculpted 3D boxing gloves.
+  - **Jab / Cross** (front-facing bullseye focus mitts), **Hooks** (angled lateral shields), **Uppercuts** (downward-tilted pads), and gold **Power Finisher** pads.
+  - Swept segment-to-sphere collision prevents high-velocity punches from tunneling between frames.
+- **Head-Tracked / Joy-Con Squats & Side-Slips**:
+  - Automatic standing height calibration on Quest 3 (`Y` / `B` button) or Joy-Con (`+` / `-` button).
+  - **Squat Low (`↓`)**, **Slip Left (`←`)**, and **Slip Right (`→`)** barriers turn emerald green live when cleared.
 - **Workouts, Procedural WebAudio & 3D Spatial HUD**:
   - Four routines: **Bodycombat HIIT** (126 BPM), **Fundamentals 101** (114 BPM), **Championship Burn** (136 BPM), and **Endless Pad Coach** (128 BPM adaptive).
   - Zero-dependency WebAudio BPM synthesizer and velocity-scaled leather focus-mitt punch SFX.
-  - World-space 3D scoreboard and ray-clickable between-round XR controls.
-- **Interactive Browser 3D Mode + Auto-Coach**:
-  - Playable on desktop/laptop via keyboard, mouse, or touch controls, plus an **Auto-Coach** toggle to preview full beat-synced combinations.
 
 ## Quick Start
 
@@ -29,22 +30,20 @@ npm install
 npm run dev
 ```
 
+### Playing on PC with Nintendo Switch Joy-Cons
+
+1. Pair **Joy-Con (L)** and **Joy-Con (R)** with your computer's OS Bluetooth settings (hold the small Sync button on each Joy-Con rail until the green LEDs flash).
+2. Open the live HTTPS URL (or `http://localhost:5173`) in **Chrome, Edge, Brave, or Opera**.
+3. Click **Switch Joy-Con (PC)** → click **Pair Joy-Con (L)** and **Pair Joy-Con (R)**, test your punches with the live G-force swing meters, put on your wrist straps, and click **Start Joy-Con Workout**!
+   - **Punch**: Swing Left or Right Joy-Con in the air on the beat (forward for Jab/Cross, wide horizontal arc for Hooks, upward scoop for Uppercuts).
+   - **Squat & Slip**: Dip both hands down together in a squat, tilt **Analog Stick ← / ↓ / →**, or hold **ZL / ZR** (Squat) and **L / R** (Slip).
+
 ### Playing on Meta Quest 3
 
-- **Over Wi-Fi LAN (HTTPS required by WebXR on non-localhost IPs):**
-  ```bash
-  npm run dev:quest-lan
-  ```
-  Open `https://<YOUR-LAN-IP>:5173` in **Meta Quest Browser**, accept the local dev certificate prompt, and tap **Quest 3 Mixed Reality** or **Quest 3 Full VR**.
-- **Over USB with `adb reverse`:**
-  ```bash
-  adb reverse tcp:5173 tcp:5173
-  npm run dev
-  ```
-  Open `http://localhost:5173` in **Meta Quest Browser**.
-- **Hosted HTTPS:** Build static assets with `npm run build` and deploy `dist/` to any HTTPS static host (Cloud Run, Firebase Hosting, GitHub Pages, Vercel, Netlify).
+- **Live Hosted HTTPS (Easiest):** Open `https://yudhiwidyatama.github.io/pulse-box-xr/` in **Meta Quest Browser** and tap **Quest 3 Mixed Reality** or **Quest 3 Full VR**.
+- **Over Local Wi-Fi LAN:** Run `npm run dev:quest-lan` and open `https://<YOUR-LAN-IP>:5173` in Meta Quest Browser.
 
-## Desktop Controls
+## Desktop Keyboard & Mouse Controls
 
 | Action | Left Glove | Right Glove | Defense / Utility |
 | --- | --- | --- | --- |

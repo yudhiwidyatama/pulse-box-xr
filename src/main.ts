@@ -2,6 +2,8 @@ import './style.css';
 import * as THREE from 'three';
 import { CombatArena, SPAWN_Z, STRIKE_ZONE_Z } from './arena';
 import { WorkoutAudioEngine } from './audio';
+import { JoyConManager } from './joycon';
+import type { JoyConPunchEvent, JoyConSensitivity } from './joycon';
 import { generateEndlessPhrase, WORKOUT_ROUTINES } from './routines';
 import { SpatialHud } from './spatialHud';
 import { TargetAndObstacleManager } from './targets';
@@ -25,6 +27,7 @@ class PulseBoxXrApp {
 
   private readonly arena: CombatArena;
   private readonly rig: QuestBoxingRig;
+  private readonly joycon: JoyConManager;
   private readonly targetManager: TargetAndObstacleManager;
   private readonly audio: WorkoutAudioEngine;
   private readonly spatialHud: SpatialHud;
@@ -58,9 +61,11 @@ class PulseBoxXrApp {
   private readonly elLiveMetrics = document.getElementById('live-metrics')!;
   private readonly elDesktopBar = document.getElementById('desktop-controls-bar')!;
   private readonly elSummaryModal = document.getElementById('summary-modal')!;
+  private readonly elJoyConModal = document.getElementById('joycon-modal')!;
   private readonly elCenterCallout = document.getElementById('center-callout')!;
   private readonly elMrBackdrop = document.getElementById('desktop-mr-backdrop')!;
   private readonly elWallFlash = document.getElementById('wall-hit-flash')!;
+  private readonly elJcLiveBanner = document.getElementById('joycon-live-banner')!;
 
   private readonly elScore = document.getElementById('hud-score')!;
   private readonly elCombo = document.getElementById('hud-combo')!;
@@ -68,11 +73,22 @@ class PulseBoxXrApp {
   private readonly elKcal = document.getElementById('hud-kcal')!;
   private readonly elSpeed = document.getElementById('hud-speed')!;
 
+  private readonly btnJoyConModal = document.getElementById('btn-joycon-modal') as HTMLButtonElement;
   private readonly btnToggleEnv = document.getElementById('btn-toggle-env') as HTMLButtonElement;
   private readonly btnAutoCoach = document.getElementById('btn-auto-coach') as HTMLButtonElement;
   private readonly btnCalibrate = document.getElementById('btn-calibrate') as HTMLButtonElement;
   private readonly btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
   private readonly btnStopRound = document.getElementById('btn-stop-round') as HTMLButtonElement;
+
+  // Joy-Con Modal Elements
+  private readonly elJcLeftStatus = document.getElementById('jc-left-status')!;
+  private readonly elJcRightStatus = document.getElementById('jc-right-status')!;
+  private readonly elJcLeftBar = document.getElementById('jc-left-bar')!;
+  private readonly elJcRightBar = document.getElementById('jc-right-bar')!;
+  private readonly elJcLeftLast = document.getElementById('jc-left-last')!;
+  private readonly elJcRightLast = document.getElementById('jc-right-last')!;
+  private readonly elJcErrorNotice = document.getElementById('jc-error-notice')!;
+  private readonly elJcLobbySub = document.getElementById('joycon-lobby-sub')!;
 
   private calloutHideTimer = 0;
 
@@ -100,14 +116,17 @@ class PulseBoxXrApp {
 
     this.arena = new CombatArena(this.scene, this.renderer);
     this.rig = new QuestBoxingRig(this.scene, this.renderer, this.camera);
+    this.joycon = new JoyConManager();
     this.targetManager = new TargetAndObstacleManager(this.scene);
     this.audio = new WorkoutAudioEngine();
     this.spatialHud = new SpatialHud(this.scene);
 
     this.bindGameCallbacks();
+    this.bindJoyConCallbacks();
     this.renderRoutineSelector();
     this.bindDomEvents();
     void this.initXrDetection();
+    this.refreshJoyConUiBadges();
 
     window.addEventListener('resize', () => this.onResize());
     this.renderer.setAnimationLoop((timeMs) => this.onFrame(timeMs));
@@ -152,7 +171,7 @@ class PulseBoxXrApp {
         ? 'Immersive VR Ready'
         : 'VR Not Supported on Device';
     } else {
-      this.elStatusChip.textContent = 'QUEST 3 / 3D READY';
+      this.elStatusChip.textContent = 'QUEST 3 / PC JOY-CON';
       mrSub.textContent = 'Quest 3 AR / Desktop Preview';
       vrSub.textContent = 'Quest 3 VR / Desktop Preview';
     }
@@ -160,8 +179,13 @@ class PulseBoxXrApp {
 
   private bindGameCallbacks(): void {
     this.rig.onCalibrated = (heightM) => {
-      this.btnCalibrate.textContent = `Calibrate (${heightM.toFixed(2)}m)`;
+      this.btnCalibrate.textContent = `${heightM.toFixed(2)}m`;
       this.showTransientCallout(`STANCE CALIBRATED · ${heightM.toFixed(2)}m`, 1.4);
+    };
+
+    // Forward every haptic pulse (punch impact, calibration, wall clip) to Switch Joy-Con HD Rumble!
+    this.rig.onExternalHaptic = (side, intensity, durationMs) => {
+      this.joycon.pulseRumble(side, intensity, durationMs);
     };
 
     this.rig.onSessionStateChange = (inXr, mode) => {
@@ -217,6 +241,142 @@ class PulseBoxXrApp {
     };
   }
 
+  private bindJoyConCallbacks(): void {
+    this.joycon.onConnectionChange = () => {
+      this.refreshJoyConUiBadges();
+    };
+
+    this.joycon.onCalibrateRequested = () => {
+      this.rig.calibrateStandingPose();
+    };
+
+    this.joycon.onPauseOrStartRequested = () => {
+      if (this.phase === 'lobby' || this.phase === 'summary') {
+        this.elJoyConModal.classList.add('hidden');
+        this.startWorkout();
+      } else {
+        this.rig.calibrateStandingPose();
+      }
+    };
+
+    this.joycon.onPunch = (ev) => {
+      this.handleJoyConPunch(ev);
+    };
+  }
+
+  private handleJoyConPunch(ev: JoyConPunchEvent): void {
+    // Update live tester readout inside Joy-Con Studio Modal
+    const strokeLabel =
+      ev.punchType === 'hook'
+        ? 'HOOK'
+        : ev.punchType === 'uppercut'
+          ? 'UPPERCUT'
+          : ev.side === 'left'
+            ? 'JAB'
+            : 'CROSS';
+    const readout = `${strokeLabel} · ${ev.peakAccelG.toFixed(1)}G (${ev.mappedSpeedMps.toFixed(1)} m/s)`;
+    if (ev.side === 'left') {
+      this.elJcLeftLast.textContent = readout;
+    } else {
+      this.elJcRightLast.textContent = readout;
+    }
+
+    if (this.rig.isInXr()) return;
+
+    // If testing in Lobby / Joy-Con Modal, animate 3D glove & play dry mitt whoosh/snap feedback
+    if (this.phase !== 'playing') {
+      this.audio.ensureInitialized();
+      this.rig.triggerDesktopPunch(ev.side, ev.punchType, false, undefined, ev.mappedSpeedMps);
+      this.audio.playPunchImpact('GREAT', ev.mappedSpeedMps, false);
+      return;
+    }
+
+    // Active gameplay: locate closest oncoming target for this hand
+    let chosenType: PunchType = ev.strictAngleClassified;
+    let bestTargetPos: THREE.Vector3 | undefined;
+    let bestDist = Infinity;
+
+    for (const t of this.targetManager.getActiveTargets()) {
+      if (t.resolved || t.hand !== ev.side) continue;
+      if (t.position.z < -2.15 || t.position.z > 0.25) continue;
+
+      // In Smart Angle Assist (Fitness Boxing mode), any well-timed punch with the matching
+      // Joy-Con adapts to the approaching target's angle while scoring real physical G-force speed!
+      // In Strict IMU Form mode, only snap to targets matching the classified IMU stroke.
+      if (!this.joycon.smartAngleAssist && t.punchType !== ev.strictAngleClassified) {
+        continue;
+      }
+
+      const d = Math.abs(t.position.z - STRIKE_ZONE_Z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestTargetPos = t.position;
+        if (this.joycon.smartAngleAssist) {
+          chosenType = t.punchType;
+        }
+      }
+    }
+
+    // Even in Strict mode, if an off-angle target is right at the strike plane, aim toward its XY
+    // while keeping the player's actual stroke velocity vector so BAD_ANGLE ('HOOK INWARD!') triggers accurately
+    if (!bestTargetPos && !this.joycon.smartAngleAssist) {
+      for (const t of this.targetManager.getActiveTargets()) {
+        if (t.resolved || t.hand !== ev.side) continue;
+        if (t.position.z >= -1.4 && t.position.z <= 0.22) {
+          bestTargetPos = t.position;
+          break;
+        }
+      }
+    }
+
+    this.rig.triggerDesktopPunch(
+      ev.side,
+      chosenType,
+      false,
+      bestTargetPos,
+      ev.mappedSpeedMps
+    );
+  }
+
+  private refreshJoyConUiBadges(): void {
+    const l = this.joycon.telemetry.left;
+    const r = this.joycon.telemetry.right;
+    const anyConn = this.joycon.hasAnyConnected();
+
+    this.elJcLeftStatus.textContent = l.connected
+      ? l.mode === 'webhid-imu'
+        ? '60Hz Motion IMU'
+        : 'Gamepad Mode'
+      : 'Disconnected';
+    this.elJcLeftStatus.classList.toggle('connected', l.connected);
+
+    this.elJcRightStatus.textContent = r.connected
+      ? r.mode === 'webhid-imu'
+        ? '60Hz Motion IMU'
+        : 'Gamepad Mode'
+      : 'Disconnected';
+    this.elJcRightStatus.classList.toggle('connected', r.connected);
+
+    if (anyConn) {
+      const summary = this.joycon.getConnectedSummary();
+      this.btnJoyConModal.textContent = summary;
+      this.btnJoyConModal.classList.add('active-toggle');
+      this.elJcLobbySub.textContent = `${summary} Ready`;
+      if (!this.xrSupport.webxrAvailable) {
+        this.elStatusChip.textContent = summary.toUpperCase();
+        this.elStatusChip.classList.add('xr-ready');
+      }
+    } else {
+      this.btnJoyConModal.textContent = 'Joy-Con: Pair';
+      this.btnJoyConModal.classList.remove('active-toggle');
+      this.elJcLobbySub.textContent = this.joycon.isWebHidSupported()
+        ? '60Hz Motion IMU + HD Rumble'
+        : 'Bluetooth Gamepad Mode';
+    }
+
+    this.elJcLiveBanner.classList.toggle('hidden', !anyConn);
+  }
+
   private renderRoutineSelector(): void {
     this.elRoutineList.innerHTML = '';
     for (const routine of WORKOUT_ROUTINES) {
@@ -255,6 +415,18 @@ class PulseBoxXrApp {
     const r = this.selectedRoutine;
     const dur = r.durationSeconds > 0 ? `${r.durationSeconds}s` : '∞';
     this.elSelectedBpmTag.textContent = `${r.bpm} BPM · ${dur}`;
+  }
+
+  private openJoyConModal(): void {
+    this.audio.ensureInitialized();
+    this.elJcErrorNotice.classList.add('hidden');
+    const hint = document.getElementById('jc-browser-hint')!;
+    if (!this.joycon.isWebHidSupported()) {
+      hint.innerHTML =
+        '<strong>Browser Note:</strong> Direct 60Hz WebHID Motion IMU requires Chrome, Edge, Brave, or Opera. In this browser, pair your Joy-Cons via OS Bluetooth and press any button to play in <strong>Standard Gamepad Mode</strong>.';
+    }
+    this.refreshJoyConUiBadges();
+    this.elJoyConModal.classList.remove('hidden');
   }
 
   private bindDomEvents(): void {
@@ -301,6 +473,102 @@ class PulseBoxXrApp {
       this.startWorkout();
     });
 
+    // Switch Joy-Con PC Mode Modal & Pairing Controls
+    document.getElementById('btn-open-joycon')!.addEventListener('click', () => {
+      this.openJoyConModal();
+    });
+    this.btnJoyConModal.addEventListener('click', () => {
+      this.openJoyConModal();
+    });
+    document.getElementById('btn-close-joycon')!.addEventListener('click', () => {
+      this.elJoyConModal.classList.add('hidden');
+    });
+    document.getElementById('btn-done-joycon')!.addEventListener('click', () => {
+      this.elJoyConModal.classList.add('hidden');
+    });
+    document.getElementById('btn-start-joycon')!.addEventListener('click', () => {
+      this.audio.ensureInitialized();
+      this.elJoyConModal.classList.add('hidden');
+      this.startWorkout();
+    });
+
+    document.getElementById('btn-pair-jc-left')!.addEventListener('click', async () => {
+      this.elJcErrorNotice.classList.add('hidden');
+      try {
+        await this.joycon.requestPairJoyCon('left');
+        this.refreshJoyConUiBadges();
+      } catch (err) {
+        this.elJcErrorNotice.textContent = (err as Error).message;
+        this.elJcErrorNotice.classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('btn-pair-jc-right')!.addEventListener('click', async () => {
+      this.elJcErrorNotice.classList.add('hidden');
+      try {
+        await this.joycon.requestPairJoyCon('right');
+        this.refreshJoyConUiBadges();
+      } catch (err) {
+        this.elJcErrorNotice.textContent = (err as Error).message;
+        this.elJcErrorNotice.classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('btn-sim-jc-left')!.addEventListener('click', () => {
+      this.joycon.pulseRumble('left', 0.7, 90);
+      this.joycon.telemetry.left.dynAccelG = 2.9;
+      this.handleJoyConPunch({
+        side: 'left',
+        punchType: 'straight',
+        peakAccelG: 2.9,
+        mappedSpeedMps: 5.2,
+        strictAngleClassified: 'straight',
+      });
+    });
+
+    document.getElementById('btn-sim-jc-right')!.addEventListener('click', () => {
+      this.joycon.pulseRumble('right', 0.7, 90);
+      this.joycon.telemetry.right.dynAccelG = 3.4;
+      this.handleJoyConPunch({
+        side: 'right',
+        punchType: 'hook',
+        peakAccelG: 3.4,
+        mappedSpeedMps: 5.7,
+        strictAngleClassified: 'hook',
+      });
+    });
+
+    const setSensitivity = (sens: JoyConSensitivity) => {
+      this.joycon.sensitivity = sens;
+      document
+        .getElementById('jc-sens-light')!
+        .classList.toggle('active-toggle', sens === 'light');
+      document
+        .getElementById('jc-sens-standard')!
+        .classList.toggle('active-toggle', sens === 'standard');
+      document
+        .getElementById('jc-sens-heavy')!
+        .classList.toggle('active-toggle', sens === 'heavy');
+    };
+    document
+      .getElementById('jc-sens-light')!
+      .addEventListener('click', () => setSensitivity('light'));
+    document
+      .getElementById('jc-sens-standard')!
+      .addEventListener('click', () => setSensitivity('standard'));
+    document
+      .getElementById('jc-sens-heavy')!
+      .addEventListener('click', () => setSensitivity('heavy'));
+
+    const btnAssist = document.getElementById('btn-jc-assist')!;
+    btnAssist.addEventListener('click', () => {
+      this.joycon.smartAngleAssist = !this.joycon.smartAngleAssist;
+      btnAssist.textContent = this.joycon.smartAngleAssist
+        ? 'Smart Angle Assist: On'
+        : 'Strict IMU Form: On';
+      btnAssist.classList.toggle('active-toggle', this.joycon.smartAngleAssist);
+    });
+
     this.btnToggleEnv.addEventListener('click', () => {
       const next: EnvironmentMode =
         this.arena.getEnvironmentMode() === 'vr' ? 'passthrough' : 'vr';
@@ -312,7 +580,7 @@ class PulseBoxXrApp {
       if (!this.rig.autoCoachEnabled) {
         this.rig.setAutoDodge(false, 0);
       }
-      this.btnAutoCoach.textContent = `Auto-Coach: ${this.rig.autoCoachEnabled ? 'On' : 'Off'}`;
+      this.btnAutoCoach.textContent = `Auto: ${this.rig.autoCoachEnabled ? 'On' : 'Off'}`;
       this.btnAutoCoach.classList.toggle('active-toggle', this.rig.autoCoachEnabled);
     });
 
@@ -347,7 +615,7 @@ class PulseBoxXrApp {
     this.bindSmartPunchButton('act-right-hook', 'right', 'hook');
     this.bindSmartPunchButton('act-right-upper', 'right', 'uppercut');
 
-    // Also enhance keyboard hotkeys with lane height target-assist when target matches hand & punchType
+    // Enhance keyboard hotkeys with lane height target-assist when target matches hand & punchType
     window.addEventListener('keydown', (e) => {
       if (e.repeat || this.phase !== 'playing' || this.rig.isInXr()) return;
       const k = e.key.toLowerCase();
@@ -384,10 +652,6 @@ class PulseBoxXrApp {
     });
   }
 
-  /**
-   * Throws the requested hand + punchType, snapping vertical/lane aim to the closest
-   * matching oncoming pad within strike range so body-tier vs head-tier straights align cleanly.
-   */
   private throwAssistedDesktopPunch(side: HandSide, punchType: PunchType): void {
     let bestTargetPos: THREE.Vector3 | undefined;
     let bestDist = Infinity;
@@ -408,11 +672,9 @@ class PulseBoxXrApp {
 
   private setEnvironmentMode(mode: EnvironmentMode): void {
     this.arena.setEnvironmentMode(mode);
-    this.btnToggleEnv.textContent =
-      mode === 'passthrough' ? 'Mode: MR Passthrough' : 'Mode: VR Gym';
+    this.btnToggleEnv.textContent = mode === 'passthrough' ? 'MR Mode' : 'VR Gym';
     this.btnToggleEnv.classList.toggle('active-toggle', mode === 'passthrough');
 
-    // On desktop browser (non-XR), display subtle living-room illumination backdrop behind transparent AR canvas
     const showDesktopMrBackdrop = mode === 'passthrough' && !this.rig.isInXr();
     this.elMrBackdrop.classList.toggle('hidden', !showDesktopMrBackdrop);
   }
@@ -448,10 +710,12 @@ class PulseBoxXrApp {
 
     this.elLobby.classList.add('hidden');
     this.elSummaryModal.classList.add('hidden');
+    this.elJoyConModal.classList.add('hidden');
     this.elLiveMetrics.classList.remove('hidden');
     this.elDesktopBar.classList.toggle('hidden', this.rig.isInXr());
     this.btnStopRound.classList.remove('hidden');
 
+    this.refreshJoyConUiBadges();
     this.refreshHudDom();
   }
 
@@ -465,7 +729,6 @@ class PulseBoxXrApp {
     this.btnStopRound.classList.add('hidden');
     this.elCenterCallout.classList.add('hidden');
 
-    // Populate Summary Modal
     const acc =
       this.stats.targetsTotal > 0
         ? Math.round((this.stats.targetsHit / this.stats.targetsTotal) * 100)
@@ -474,10 +737,12 @@ class PulseBoxXrApp {
     document.getElementById('summary-routine-name')!.textContent =
       `${this.selectedRoutine.name} · ${this.selectedRoutine.bpm} BPM`;
     document.getElementById('sum-score')!.textContent = this.stats.score.toLocaleString();
-    document.getElementById('sum-accuracy')!.textContent = `${acc}% (${this.stats.targetsHit}/${this.stats.targetsTotal})`;
+    document.getElementById('sum-accuracy')!.textContent =
+      `${acc}% (${this.stats.targetsHit}/${this.stats.targetsTotal})`;
     document.getElementById('sum-streak')!.textContent = `${this.stats.maxCombo}`;
     document.getElementById('sum-speed')!.textContent = `${this.stats.peakSpeedMps.toFixed(1)} m/s`;
-    document.getElementById('sum-dodges')!.textContent = `${this.stats.dodgesCleared} / ${this.stats.dodgesTotal}`;
+    document.getElementById('sum-dodges')!.textContent =
+      `${this.stats.dodgesCleared} / ${this.stats.dodgesTotal}`;
     document.getElementById('sum-kcal')!.textContent = `${this.stats.kcalBurned.toFixed(1)} kcal`;
 
     if (!this.rig.isInXr()) {
@@ -525,10 +790,8 @@ class PulseBoxXrApp {
       this.stats.peakSpeedMps = res.speed;
     }
 
-    // Add kinetic punch calorie contribution
     this.stats.kcalBurned += 0.042 + Math.min(0.11, res.speed * 0.011);
 
-    // Quest 3 Touch Plus haptic pulse proportional to punch power
     const hapticStrength = res.powerTarget
       ? 1.0
       : THREE.MathUtils.clamp(0.35 + (res.powerPct / 100) * 0.65, 0.3, 1.0);
@@ -599,7 +862,27 @@ class PulseBoxXrApp {
     const dt = Math.min(0.05, Math.max(0.0005, rawDt));
     const nowSec = timeMs / 1000;
 
-    // 1. Update XR / Desktop Rig (Head & 3D Boxing Gloves + Velocity Vectors)
+    // 1. Poll Switch Joy-Con Gamepad fallback & sync IMU dodge/tilt pose to 3D Gloves
+    this.joycon.pollStandardGamepads(timeMs);
+    const jcDodge = this.joycon.getAggregatedDodgeState(timeMs);
+    this.rig.setJoyConPose(
+      jcDodge.squatActive,
+      jcDodge.slipDir,
+      this.joycon.telemetry.left.pitchRad,
+      this.joycon.telemetry.left.rollRad,
+      this.joycon.telemetry.right.pitchRad,
+      this.joycon.telemetry.right.rollRad
+    );
+
+    // Update live G-force swing meters if Joy-Con Studio Modal is open
+    if (!this.elJoyConModal.classList.contains('hidden')) {
+      const lPct = Math.min(100, Math.round((this.joycon.telemetry.left.dynAccelG / 4.2) * 100));
+      const rPct = Math.min(100, Math.round((this.joycon.telemetry.right.dynAccelG / 4.2) * 100));
+      this.elJcLeftBar.style.width = `${lPct}%`;
+      this.elJcRightBar.style.width = `${rPct}%`;
+    }
+
+    // 2. Update XR / Desktop / Joy-Con Rig (Head & 3D Boxing Gloves + Velocity Vectors)
     this.rig.update(dt, nowSec);
 
     if (this.calloutHideTimer > 0) {
@@ -609,7 +892,7 @@ class PulseBoxXrApp {
       }
     }
 
-    // 2. Phase Logic
+    // 3. Phase Logic
     if (this.phase === 'countdown') {
       this.countdownSec -= dt;
       const ceilNum = Math.ceil(this.countdownSec);
@@ -626,12 +909,11 @@ class PulseBoxXrApp {
     } else if (this.phase === 'playing') {
       this.updatePlaying(dt);
     } else {
-      // Idle gentle beat pulse in lobby / summary
       const idleBeat = ((nowSec * (this.selectedRoutine.bpm / 60)) % 1 + 1) % 1;
       this.arena.updateBeatPulse(idleBeat, 1);
     }
 
-    // 3. Update 3D World-Space Spatial HUD (essential inside Quest 3 VR & Mixed Reality)
+    // 4. Update 3D World-Space Spatial HUD
     this.spatialHud.update(
       nowSec,
       this.phase,
@@ -642,7 +924,7 @@ class PulseBoxXrApp {
       this.rig.isInXr()
     );
 
-    // 4. Render Scene
+    // 5. Render Scene
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -650,25 +932,21 @@ class PulseBoxXrApp {
     const routine = this.selectedRoutine;
     this.stats.elapsedSeconds += dt;
 
-    // Baseline active footwork/stance cardio burn
     this.stats.kcalBurned += (routine.estimatedKcalPerMin / 60) * dt * 0.42;
 
     const beatsPerSec = routine.bpm / 60;
     const songBeat = this.stats.elapsedSeconds * beatsPerSec;
     const beatPhase = songBeat % 1;
 
-    // Sync WebAudio beat synthesizer & arena lights
     this.audio.updateBeatGroove(songBeat);
     this.arena.updateBeatPulse(beatPhase, this.stats.multiplier);
 
-    // Top-up Endless Coach queue if needed
     if (routine.endless && songBeat + 16 >= this.endlessCursorBeat) {
       const gen = generateEndlessPhrase(this.endlessCursorBeat, this.stats.combo);
       this.activeSteps.push(...gen.steps);
       this.endlessCursorBeat = gen.nextBeat;
     }
 
-    // Spawn upcoming targets & dodge barriers when they reach SPAWN_Z (-13.5m)
     const travelDistance = Math.abs(SPAWN_Z - STRIKE_ZONE_Z);
     const leadTimeSec = travelDistance / routine.approachSpeed;
 
@@ -712,17 +990,14 @@ class PulseBoxXrApp {
       this.nextStepIndex += 1;
     }
 
-    // Optional Desktop Auto-Coach AI (lets player watch combos execute on beat)
     if (this.rig.autoCoachEnabled && !this.rig.isInXr()) {
       this.runAutoCoach();
     }
 
-    // Advance target & obstacle physics + collision detection
     this.targetManager.update(dt, this.stats.elapsedSeconds, this.rig.gloves, this.rig.head);
 
     this.refreshHudDom();
 
-    // Check round completion for fixed-duration workouts
     if (
       routine.durationSeconds > 0 &&
       this.stats.elapsedSeconds >= routine.durationSeconds &&
@@ -739,7 +1014,6 @@ class PulseBoxXrApp {
   }
 
   private runAutoCoach(): void {
-    // 1. Auto-dodge imminent obstacle walls
     let shouldDuck = false;
     let slipDir: -1 | 0 | 1 = 0;
 
@@ -759,7 +1033,6 @@ class PulseBoxXrApp {
     }
     this.rig.setAutoDodge(shouldDuck, slipDir);
 
-    // 2. Auto-punch targets entering Strike Zone so peak extension hits PERFECT timing
     for (const t of this.targetManager.getActiveTargets()) {
       if (t.resolved || this.autoPunchedTargetIds.has(t.id)) continue;
       if (t.position.z >= STRIKE_ZONE_Z - 0.36 && t.position.z <= STRIKE_ZONE_Z + 0.14) {

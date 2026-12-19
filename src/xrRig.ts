@@ -14,6 +14,7 @@ interface DesktopPunchAnim {
   startPos: THREE.Vector3;
   peakPos: THREE.Vector3;
   punchType: PunchType;
+  strikeSpeedMps: number;
 }
 
 export interface XrSupportInfo {
@@ -78,7 +79,7 @@ export class QuestBoxingRig {
     slipState: 'center',
   };
 
-  // Desktop interactive controls state
+  // Desktop & Switch Joy-Con interactive controls state
   private readonly desktopAnims: Record<HandSide, DesktopPunchAnim> = {
     left: {
       active: false,
@@ -87,6 +88,7 @@ export class QuestBoxingRig {
       startPos: new THREE.Vector3(),
       peakPos: new THREE.Vector3(),
       punchType: 'straight',
+      strikeSpeedMps: 5.4,
     },
     right: {
       active: false,
@@ -95,6 +97,7 @@ export class QuestBoxingRig {
       startPos: new THREE.Vector3(),
       peakPos: new THREE.Vector3(),
       punchType: 'straight',
+      strikeSpeedMps: 5.4,
     },
   };
 
@@ -102,6 +105,12 @@ export class QuestBoxingRig {
   private desktopSlipTarget = 0; // -1 left, 0 center, +1 right
   private autoDuckActive = false;
   private autoSlipTarget: -1 | 0 | 1 = 0;
+  private joyconDuckActive = false;
+  private joyconSlipTarget: -1 | 0 | 1 = 0;
+  private readonly joyconTilt: Record<HandSide, { pitch: number; roll: number }> = {
+    left: { pitch: 0, roll: 0 },
+    right: { pitch: 0, roll: 0 },
+  };
   private desktopHeadOffsetY = 0;
   private desktopHeadOffsetX = 0;
   private mouseNdc = new THREE.Vector2(0, 0);
@@ -115,6 +124,7 @@ export class QuestBoxingRig {
   public onCalibrated?: (heightMeters: number) => void;
   public onSessionStateChange?: (inXr: boolean, mode: EnvironmentMode) => void;
   public onSelectRay?: (rayOrigin: THREE.Vector3, rayDir: THREE.Vector3) => void;
+  public onExternalHaptic?: (side: HandSide, intensity: number, durationMs: number) => void;
 
   constructor(
     scene: THREE.Scene,
@@ -469,7 +479,8 @@ export class QuestBoxingRig {
     side: HandSide,
     punchType: PunchType,
     useMouseAim = false,
-    explicitTargetPos?: THREE.Vector3
+    explicitTargetPos?: THREE.Vector3,
+    customSpeedMps = 5.4
   ): void {
     const anim = this.desktopAnims[side];
     const H = this.head.calibratedHeight + this.desktopHeadOffsetY;
@@ -514,11 +525,28 @@ export class QuestBoxingRig {
     anim.startPos.copy(guardPos);
     anim.peakPos.copy(peak);
     anim.punchType = punchType;
+    anim.strikeSpeedMps = THREE.MathUtils.clamp(customSpeedMps, 2.6, 8.2);
   }
 
   public setAutoDodge(duck: boolean, slip: -1 | 0 | 1): void {
     this.autoDuckActive = duck;
     this.autoSlipTarget = slip;
+  }
+
+  public setJoyConPose(
+    duck: boolean,
+    slip: -1 | 0 | 1,
+    leftPitch: number,
+    leftRoll: number,
+    rightPitch: number,
+    rightRoll: number
+  ): void {
+    this.joyconDuckActive = duck;
+    this.joyconSlipTarget = slip;
+    this.joyconTilt.left.pitch = leftPitch;
+    this.joyconTilt.left.roll = leftRoll;
+    this.joyconTilt.right.pitch = rightPitch;
+    this.joyconTilt.right.roll = rightRoll;
   }
 
   public setManualDuck(held: boolean): void {
@@ -552,14 +580,15 @@ export class QuestBoxingRig {
   }
 
   /**
-   * Triggers tactile vibration on Meta Quest 3 Touch Plus controllers.
+   * Triggers tactile vibration on Meta Quest 3 Touch Plus controllers AND Switch Joy-Cons.
    */
   public pulseHaptic(side: HandSide, intensity: number, durationMs: number): void {
+    const clamped = THREE.MathUtils.clamp(intensity, 0.05, 1.0);
+    this.onExternalHaptic?.(side, clamped, durationMs);
+
     const source = this.controllerInputSourceMap.get(side);
     const gamepad = source?.gamepad;
     if (!gamepad) return;
-
-    const clamped = THREE.MathUtils.clamp(intensity, 0.05, 1.0);
 
     // WebXR Gamepad hapticActuators (Quest Browser standard)
     const actuators = (
@@ -697,9 +726,15 @@ export class QuestBoxingRig {
   }
 
   private updateDesktopPose(dt: number, nowSec: number): void {
-    // Smooth squat & side-slip camera offset on desktop
-    const duckActive = this.desktopDuckHeld || this.autoDuckActive;
-    const slipDir = this.desktopSlipTarget !== 0 ? this.desktopSlipTarget : this.autoSlipTarget;
+    // Smooth squat & side-slip camera offset on desktop & Switch Joy-Con mode
+    const duckActive =
+      this.desktopDuckHeld || this.joyconDuckActive || this.autoDuckActive;
+    const slipDir =
+      this.desktopSlipTarget !== 0
+        ? this.desktopSlipTarget
+        : this.joyconSlipTarget !== 0
+          ? this.joyconSlipTarget
+          : this.autoSlipTarget;
 
     const targetDuckY = duckActive ? -0.36 : 0;
     const targetSlipX = slipDir * 0.30;
@@ -724,11 +759,12 @@ export class QuestBoxingRig {
     this.desktopCamera.position.set(headX, H + 0.04, 0.42);
     this.desktopCamera.lookAt(headX * 0.35, H - 0.22, -3.2);
 
-    // Update Left & Right desktop gloves
+    // Update Left & Right desktop / Joy-Con gloves
     (['left', 'right'] as const).forEach((side) => {
       const sign = side === 'left' ? -1 : 1;
       const anim = this.desktopAnims[side];
       const mesh = side === 'left' ? this.leftGloveMesh : this.rightGloveMesh;
+      const tilt = this.joyconTilt[side];
 
       const bob = Math.sin(nowSec * 3.8 + (side === 'left' ? 0 : 1.4)) * 0.012;
       const aimOffsetX = this.mouseNdc.x * 0.08;
@@ -747,13 +783,13 @@ export class QuestBoxingRig {
         anim.elapsed += dt;
         const t = Math.min(1, anim.elapsed / anim.duration);
         if (t < 0.48) {
-          // Explosive extension phase with realistic ~5.4 m/s biomechanical punch velocity vector
+          // Explosive extension phase scaled by real Joy-Con G-force speed (or 5.4 m/s desktop default)
           const p = 1 - Math.pow(1 - t / 0.48, 2.1);
           newPos.lerpVectors(anim.startPos, anim.peakPos, p);
           overrideStrikeVel = new THREE.Vector3()
             .subVectors(anim.peakPos, anim.startPos)
             .normalize()
-            .multiplyScalar(5.4);
+            .multiplyScalar(anim.strikeSpeedMps);
         } else {
           // Crisp boxing retraction back to guard
           const p = (t - 0.48) / 0.52;
@@ -771,11 +807,11 @@ export class QuestBoxingRig {
 
         if (t >= 1) {
           anim.active = false;
-          mesh.rotation.set(-0.15, sign * 0.08, 0);
+          mesh.rotation.set(-0.15 + tilt.pitch, sign * 0.08, tilt.roll);
         }
       } else {
         newPos.copy(guardPos);
-        mesh.rotation.set(-0.15, sign * 0.08, 0);
+        mesh.rotation.set(-0.15 + tilt.pitch, sign * 0.08, tilt.roll);
       }
 
       mesh.position.copy(newPos);

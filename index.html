@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0f17'/%3E%3Ccircle cx='24' cy='32' r='13' fill='none' stroke='%230ea5e9' stroke-width='5'/%3E%3Ccircle cx='40' cy='32' r='13' fill='none' stroke='%23f97316' stroke-width='5'/%3E%3C/svg%3E" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>PULSE BOX XR — Meta Quest 3 Mixed Reality &amp; VR Boxing Fitness</title>
+    <title>PULSE BOX XR — Meta Quest 3 &amp; Switch Joy-Con Boxing Fitness</title>
     <meta
       name="description"
-      content="Beat-synced Meta Quest 3 WebXR boxing workout game inspired by FitXR and Les Mills Bodycombat, featuring directional jabs, hooks, uppercuts, head-tracked squats, and Color Passthrough Mixed Reality."
+      content="Beat-synced Meta Quest 3 WebXR and PC Nintendo Switch Joy-Con motion boxing workout game inspired by FitXR, Les Mills Bodycombat, and Fitness Boxing."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -62,12 +62,20 @@
 
         <div class="hud-actions">
           <button
+            id="btn-joycon-modal"
+            type="button"
+            class="ctrl-btn"
+            title="Pair Nintendo Switch Joy-Con (L/R) controllers for PC Motion Boxing"
+          >
+            Joy-Con: Pair
+          </button>
+          <button
             id="btn-toggle-env"
             type="button"
             class="ctrl-btn"
             title="Switch between Full VR Combat Gym and Quest 3 Mixed Reality Passthrough"
           >
-            Mode: VR Gym
+            VR Gym
           </button>
           <button
             id="btn-auto-coach"
@@ -75,7 +83,7 @@
             class="ctrl-btn"
             title="Toggle AI Auto-Coach to watch combos execute automatically"
           >
-            Auto-Coach: Off
+            Auto: Off
           </button>
           <button
             id="btn-calibrate"
@@ -83,7 +91,7 @@
             class="ctrl-btn hide-mobile"
             title="Calibrate standing player height (Shortcut: R or Quest Y/B)"
           >
-            Calibrate (1.68m)
+            1.68m
           </button>
           <button id="btn-mute" type="button" class="ctrl-btn" title="Toggle Workout Audio">
             Sound: On
@@ -101,11 +109,11 @@
       <main id="lobby-panel" class="lobby-panel" data-ui-interactive="true">
         <section class="lobby-card">
           <div class="lobby-header">
-            <p class="eyebrow">META QUEST 3 FITNESS BOXING</p>
+            <p class="eyebrow">META QUEST 3 &amp; PC JOY-CON BOXING</p>
             <h1>PULSE BOX XR</h1>
             <p class="lead">
-              Beat-driven directional pads and head-tracked squat &amp; slip barriers modeled after
-              FitXR and Les Mills Bodycombat.
+              Beat-driven directional pads and squat &amp; slip barriers for Meta Quest 3 (VR &amp;
+              Passthrough) or PC browser with Switch Joy-Con motion controllers.
             </p>
           </div>
 
@@ -129,27 +137,137 @@
               </button>
             </div>
 
-            <button id="btn-play-desktop" type="button" class="btn-secondary-play">
-              Start Interactive 3D Workout (Browser Preview)
-            </button>
+            <div class="pc-launch-row">
+              <button id="btn-open-joycon" type="button" class="btn-secondary-play btn-joycon-cta">
+                <span class="pc-btn-main">Switch Joy-Con (PC)</span>
+                <span id="joycon-lobby-sub" class="pc-btn-sub">60Hz Motion IMU + HD Rumble</span>
+              </button>
+              <button id="btn-play-desktop" type="button" class="btn-secondary-play">
+                <span class="pc-btn-main">PC Mouse / Keys</span>
+                <span class="pc-btn-sub">3D Browser Workout</span>
+              </button>
+            </div>
           </div>
 
           <p id="status-notice" class="status-notice hidden" role="status"></p>
 
           <div class="guide-strip">
             <div class="glove-legend">
-              <span class="legend-item"><i class="dot dot-left"></i>Left Glove (Jab / L-Hook / L-Upper)</span>
-              <span class="legend-item"><i class="dot dot-right"></i>Right Glove (Cross / R-Hook / R-Upper)</span>
+              <span class="legend-item"><i class="dot dot-left"></i>Left (Cyan): Jab / L-Hook / L-Upper</span>
+              <span class="legend-item"><i class="dot dot-right"></i>Right (Orange): Cross / R-Hook / R-Upper</span>
             </div>
             <div class="quest-tip">
-              <strong>On Meta Quest 3:</strong> Open this URL in Meta Quest Browser, choose Mixed Reality or Full VR, and press <code>Y</code> or <code>B</code> anytime to calibrate your standing height.
+              <strong>Quest 3:</strong> Open in Meta Quest Browser (<code>Y</code>/<code>B</code> calibrates height).
+              <strong>PC Joy-Con:</strong> Pair via OS Bluetooth, then click <em>Switch Joy-Con (PC)</em>.
             </div>
           </div>
         </section>
       </main>
 
-      <!-- Interactive Desktop / Touch Boxing Action Bar during Active Round -->
+      <!-- Nintendo Switch Joy-Con Motion Studio Modal -->
+      <section
+        id="joycon-modal"
+        class="summary-modal hidden"
+        data-ui-interactive="true"
+        aria-labelledby="joycon-modal-title"
+      >
+        <div class="joycon-card">
+          <div class="jc-header-row">
+            <div>
+              <p class="eyebrow">NINTENDO SWITCH JOY-CON · PC MOTION MODE</p>
+              <h2 id="joycon-modal-title">Joy-Con Motion Studio</h2>
+            </div>
+            <button id="btn-close-joycon" type="button" class="ctrl-btn">Close</button>
+          </div>
+
+          <p id="jc-browser-hint" class="jc-hint">
+            <strong>Setup:</strong> First pair Joy-Con (L) &amp; (R) in your PC Bluetooth settings (hold the rail Sync button). Then click <strong>Pair L</strong> and <strong>Pair R</strong> below in Chrome/Edge to enable 60Hz Motion IMU &amp; HD Rumble.
+          </p>
+
+          <div class="jc-pair-grid">
+            <!-- Left Joy-Con Card -->
+            <div class="jc-hand-box jc-left-box">
+              <div class="jc-hand-top">
+                <span class="jc-hand-title"><i class="dot dot-left"></i>JOY-CON (L)</span>
+                <span id="jc-left-status" class="jc-badge">Disconnected</span>
+              </div>
+              <div class="jc-meter-track" aria-label="Left Joy-Con Swing Acceleration">
+                <div id="jc-left-bar" class="jc-meter-fill fill-left"></div>
+              </div>
+              <p id="jc-left-last" class="jc-last-readout">Swing in air to test Left Glove</p>
+              <div class="jc-btn-row">
+                <button id="btn-pair-jc-left" type="button" class="ctrl-btn jc-pair-btn-l">
+                  Pair Joy-Con (L)
+                </button>
+                <button id="btn-sim-jc-left" type="button" class="ctrl-btn" title="Test punch &amp; rumble">
+                  Test L
+                </button>
+              </div>
+            </div>
+
+            <!-- Right Joy-Con Card -->
+            <div class="jc-hand-box jc-right-box">
+              <div class="jc-hand-top">
+                <span class="jc-hand-title"><i class="dot dot-right"></i>JOY-CON (R)</span>
+                <span id="jc-right-status" class="jc-badge">Disconnected</span>
+              </div>
+              <div class="jc-meter-track" aria-label="Right Joy-Con Swing Acceleration">
+                <div id="jc-right-bar" class="jc-meter-fill fill-right"></div>
+              </div>
+              <p id="jc-right-last" class="jc-last-readout">Swing in air to test Right Glove</p>
+              <div class="jc-btn-row">
+                <button id="btn-pair-jc-right" type="button" class="ctrl-btn jc-pair-btn-r">
+                  Pair Joy-Con (R)
+                </button>
+                <button id="btn-sim-jc-right" type="button" class="ctrl-btn" title="Test punch &amp; rumble">
+                  Test R
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="jc-settings-row">
+            <div class="jc-setting-group">
+              <span class="metric-label">SWING SENSITIVITY</span>
+              <div class="jc-seg-group" role="group" aria-label="Joy-Con Swing Sensitivity">
+                <button id="jc-sens-light" type="button" class="ctrl-btn">Light</button>
+                <button id="jc-sens-standard" type="button" class="ctrl-btn active-toggle">Standard</button>
+                <button id="jc-sens-heavy" type="button" class="ctrl-btn">Heavy</button>
+              </div>
+            </div>
+
+            <div class="jc-setting-group">
+              <span class="metric-label">STROKE FORM ASSIST</span>
+              <button id="btn-jc-assist" type="button" class="ctrl-btn active-toggle">
+                Smart Angle Assist: On
+              </button>
+            </div>
+          </div>
+
+          <div class="jc-controls-guide">
+            <div><strong>Motion Punches:</strong> Hold Joy-Cons vertically (wrist straps on!) — punch forward for <em>Jab/Cross</em>, arc sideways for <em>Hooks</em>, scoop upward for <em>Uppercuts</em>.</div>
+            <div><strong>Squat &amp; Slip Barriers:</strong> Dip both hands down together in a squat, tilt <strong>Stick ← / ↓ / →</strong>, or hold <strong>ZL / ZR</strong> (Squat) and <strong>L / R</strong> (Slip).</div>
+          </div>
+
+          <p id="jc-error-notice" class="status-notice hidden" role="status"></p>
+
+          <div class="summary-actions">
+            <button id="btn-start-joycon" type="button" class="btn-primary btn-mr">
+              <span class="btn-title">Start Joy-Con Workout</span>
+            </button>
+            <button id="btn-done-joycon" type="button" class="btn-outline">
+              Back to Routines
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Interactive Desktop / Touch / Joy-Con Boxing Action Bar during Active Round -->
       <footer id="desktop-controls-bar" class="desktop-bar hidden" data-ui-interactive="true">
+        <div id="joycon-live-banner" class="jc-live-pill hidden">
+          JOY-CON ACTIVE · Swing L/R to Punch · Stick ←/↓/→ or ZL/ZR to Slip &amp; Squat
+        </div>
+
         <div class="bar-group left-hand-group">
           <button id="act-left-hook" type="button" class="pad-btn btn-left">
             <kbd>D</kbd> L-Hook →
