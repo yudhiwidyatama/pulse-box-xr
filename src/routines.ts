@@ -229,11 +229,30 @@ export const COMBO_LIBRARY: Record<string, ComboPhrase> = {
   },
 };
 
-function assembleSequence(startBeat: number, keys: Array<keyof typeof COMBO_LIBRARY>): RoutineStep[] {
+function assembleSequence(
+  startBeat: number,
+  keys: Array<keyof typeof COMBO_LIBRARY>,
+  bpm = 0,
+  durationSeconds = 0,
+): RoutineStep[] {
   const result: RoutineStep[] = [];
   let cursor = startBeat;
+  // Loop the phrase list until the round's duration is filled (leave ~6 beats tail).
+  const limitBeat = bpm > 0 && durationSeconds > 0 ? (durationSeconds * bpm) / 60 - 6 : 0;
+  const seq: Array<keyof typeof COMBO_LIBRARY> = [...keys];
+  if (limitBeat > 0) {
+    let beats = startBeat;
+    for (const k of keys) beats += COMBO_LIBRARY[k].lengthBeats;
+    let i = 0;
+    while (beats + COMBO_LIBRARY[keys[i % keys.length]].lengthBeats <= limitBeat) {
+      const k = keys[i % keys.length];
+      seq.push(k);
+      beats += COMBO_LIBRARY[k].lengthBeats;
+      i++;
+    }
+  }
 
-  for (const key of keys) {
+  for (const key of seq) {
     const phrase = COMBO_LIBRARY[key];
     for (const s of phrase.steps) {
       if (s.kind === 'target') {
@@ -272,7 +291,7 @@ export const WORKOUT_ROUTINES: WorkoutRoutine[] = [
       'speedFlurry',
       'doubleWeaveBurn',
       'speedFlurry',
-    ]),
+    ], 126, 95),
   },
   {
     id: 'fundamentals',
@@ -296,7 +315,7 @@ export const WORKOUT_ROUTINES: WorkoutRoutine[] = [
       'slipRightCounter',
       'squatCounter',
       'jabCrossHook',
-    ]),
+    ], 114, 75),
   },
   {
     id: 'championship-burn',
@@ -324,7 +343,7 @@ export const WORKOUT_ROUTINES: WorkoutRoutine[] = [
       'speedFlurry',
       'squatCounter',
       'speedFlurry',
-    ]),
+    ], 136, 110),
   },
   {
     id: 'endless-pad-drill',
