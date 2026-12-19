@@ -2,6 +2,8 @@
 
 Beat-synced WebXR boxing exercise game engineered for **Meta Quest 3** (VR & Color Passthrough Mixed Reality), modeled after **FitXR** and **Les Mills Bodycombat**.
 
+**Live WebXR App (HTTPS — Meta Quest 3 Browser Ready):** https://yudhiwidyatama.github.io/pulse-box-xr/
+
 ## Features
 
 - **Meta Quest 3 Mixed Reality (`immersive-ar`) & Full VR (`immersive-vr`)**:
