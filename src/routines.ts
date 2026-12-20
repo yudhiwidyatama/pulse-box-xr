@@ -254,13 +254,13 @@ function assembleSequence(
 
   for (const key of seq) {
     const phrase = COMBO_LIBRARY[key];
-    for (const s of phrase.steps) {
-      if (s.kind === 'target') {
-        result.push({ ...s, beat: cursor + s.beat });
-      } else {
-        result.push({ ...s, beat: cursor + s.beat });
-      }
-    }
+    phrase.steps.forEach((s, idx) => {
+      result.push({
+        ...s,
+        beat: cursor + s.beat,
+        callout: s.callout ?? (idx === 0 ? phrase.callout : undefined),
+      });
+    });
     cursor += phrase.lengthBeats;
   }
   return result;
@@ -387,7 +387,11 @@ export function generateEndlessPhrase(
   const pool = comboStreak >= 14 ? ENDLESS_POOL_INTENSE : ENDLESS_POOL_BASE;
   const key = pool[Math.floor(Math.random() * pool.length)];
   const phrase = COMBO_LIBRARY[key];
-  const steps = phrase.steps.map((s) => ({ ...s, beat: startBeat + s.beat }));
+  const steps = phrase.steps.map((s, idx) => ({
+    ...s,
+    beat: startBeat + s.beat,
+    callout: s.callout ?? (idx === 0 ? phrase.callout : undefined),
+  }));
   return { steps, nextBeat: startBeat + phrase.lengthBeats };
 }
 

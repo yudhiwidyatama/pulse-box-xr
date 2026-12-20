@@ -474,6 +474,7 @@ class PulseBoxXrApp {
   private bindDomEvents(): void {
     document.getElementById('btn-enter-mr')!.addEventListener('click', async () => {
       this.audio.ensureInitialized();
+      this.coachVoice.unlock();
       this.setEnvironmentMode('passthrough');
       if (this.xrSupport.arPassthroughSupported) {
         try {
@@ -495,6 +496,7 @@ class PulseBoxXrApp {
 
     document.getElementById('btn-enter-vr')!.addEventListener('click', async () => {
       this.audio.ensureInitialized();
+      this.coachVoice.unlock();
       this.setEnvironmentMode('vr');
       if (this.xrSupport.vrSupported) {
         try {
@@ -512,6 +514,7 @@ class PulseBoxXrApp {
 
     document.getElementById('btn-play-desktop')!.addEventListener('click', () => {
       this.audio.ensureInitialized();
+      this.coachVoice.unlock();
       this.startWorkout();
     });
 
@@ -530,6 +533,7 @@ class PulseBoxXrApp {
     });
     document.getElementById('btn-start-joycon')!.addEventListener('click', () => {
       this.audio.ensureInitialized();
+      this.coachVoice.unlock();
       this.elJoyConModal.classList.add('hidden');
       this.startWorkout();
     });
