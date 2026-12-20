@@ -2,6 +2,14 @@ import './style.css';
 import * as THREE from 'three';
 import { CombatArena, SPAWN_Z, STRIKE_ZONE_Z } from './arena';
 import { WorkoutAudioEngine } from './audio';
+import { BoxingCoachAvatar } from './coachAvatar';
+import {
+  buildCoachDrillSequence,
+  classifyPunchDirection,
+  gradeCoachPunch,
+  stepToCoachMove,
+} from './coachingDrill';
+import type { CoachDrillResult, CoachDrillStep, CoachGrade } from './coachingDrill';
 import { CoachVoice } from './coachVoice';
 import { JoyConManager } from './joycon';
 import type { JoyConPunchEvent, JoyConSensitivity } from './joycon';
@@ -44,8 +52,21 @@ class PulseBoxXrApp {
   private readonly joycon: JoyConManager;
   private readonly targetManager: TargetAndObstacleManager;
   private readonly audio: WorkoutAudioEngine;
+  private readonly coachAvatar: BoxingCoachAvatar;
   private readonly coachVoice: CoachVoice;
   private readonly spatialHud: SpatialHud;
+
+  // Coaching Drill Mode state
+  private coachSteps: CoachDrillStep[] = [];
+  private coachStepIdx = 0;
+  private coachSubState: 'demo' | 'waiting' | 'feedback' = 'demo';
+  private coachStateTimer = 0;
+  private coachResults: CoachDrillResult[] = [];
+  private coachSwingSide: HandSide | null = null;
+  private coachSwingTimer = 0;
+  private coachSwingPeakSpeed = 0;
+  private coachSwingPeakVel = new THREE.Vector3();
+  private coachRetryCooldown = 0;
 
   private workoutOptions: WorkoutOptions = loadWorkoutOptions();
   private progressSnapshot: ProgressSnapshot = getProgressSnapshot();
@@ -87,6 +108,20 @@ class PulseBoxXrApp {
   private readonly elMrBackdrop = document.getElementById('desktop-mr-backdrop')!;
   private readonly elWallFlash = document.getElementById('wall-hit-flash')!;
   private readonly elJcLiveBanner = document.getElementById('joycon-live-banner')!;
+
+  // Coaching Drill Elements
+  private readonly elCoachingHud = document.getElementById('coaching-hud')!;
+  private readonly elCoachStepCounter = document.getElementById('coach-step-counter')!;
+  private readonly elCoachStatePill = document.getElementById('coach-state-pill')!;
+  private readonly elCoachMoveTitle = document.getElementById('coach-move-title')!;
+  private readonly elCoachMoveHint = document.getElementById('coach-move-hint')!;
+  private readonly elCoachGradeBox = document.getElementById('coach-grade-box')!;
+  private readonly elCoachGradeBadge = document.getElementById('coach-grade-badge')!;
+  private readonly elCoachGradeSpeed = document.getElementById('coach-grade-speed')!;
+  private readonly elCoachGradeTip = document.getElementById('coach-grade-tip')!;
+  private readonly elCoachSummaryModal = document.getElementById('coach-summary-modal')!;
+  private readonly elCoachSumSub = document.getElementById('coach-sum-sub')!;
+  private readonly elCoachResultsList = document.getElementById('coach-results-list')!;
 
   private readonly elScore = document.getElementById('hud-score')!;
   private readonly elCombo = document.getElementById('hud-combo')!;
@@ -158,6 +193,7 @@ class PulseBoxXrApp {
     this.joycon = new JoyConManager();
     this.targetManager = new TargetAndObstacleManager(this.scene);
     this.audio = new WorkoutAudioEngine();
+    this.coachAvatar = new BoxingCoachAvatar(this.scene);
     this.coachVoice = new CoachVoice(this.workoutOptions.voiceCoach);
     this.spatialHud = new SpatialHud(this.scene);
 
@@ -538,6 +574,35 @@ class PulseBoxXrApp {
       this.startWorkout();
     });
 
+    // Coaching Drill Mode Controls
+    document.getElementById('btn-start-coach')!.addEventListener('click', () => {
+      this.audio.ensureInitialized();
+      this.coachVoice.unlock();
+      this.startCoachingDrill();
+    });
+    document.getElementById('btn-coach-demo')!.addEventListener('click', () => {
+      if (this.phase !== 'coaching') return;
+      const step = this.coachSteps[this.coachStepIdx];
+      if (step) {
+        this.enterCoachStep(this.coachStepIdx);
+      }
+    });
+    document.getElementById('btn-coach-skip')!.addEventListener('click', () => {
+      if (this.phase !== 'coaching') return;
+      this.enterCoachStep(this.coachStepIdx + 1);
+    });
+    document.getElementById('btn-coach-exit')!.addEventListener('click', () => {
+      this.returnToLobby();
+    });
+    document.getElementById('btn-coach-again')!.addEventListener('click', () => {
+      this.audio.ensureInitialized();
+      this.coachVoice.unlock();
+      this.startCoachingDrill();
+    });
+    document.getElementById('btn-coach-to-lobby')!.addEventListener('click', () => {
+      this.returnToLobby();
+    });
+
     document.getElementById('btn-pair-jc-left')!.addEventListener('click', async () => {
       this.elJcErrorNotice.classList.add('hidden');
       try {
@@ -854,9 +919,15 @@ class PulseBoxXrApp {
     this.elLobby.classList.add('hidden');
     this.elSummaryModal.classList.add('hidden');
     this.elJoyConModal.classList.add('hidden');
+    this.elCoachingHud.classList.add('hidden');
+    this.elCoachSummaryModal.classList.add('hidden');
     this.elLiveMetrics.classList.remove('hidden');
     this.elDesktopBar.classList.toggle('hidden', this.rig.isInXr());
     this.btnStopRound.classList.remove('hidden');
+
+    this.coachAvatar.setPlacement('side', this.rig.head.calibratedHeight);
+    this.coachAvatar.setHighlightColor(0x38bdf8);
+    this.coachAvatar.playDemo('idle');
 
     this.refreshJoyConUiBadges();
     this.refreshHudDom();
@@ -900,12 +971,237 @@ class PulseBoxXrApp {
   private returnToLobby(): void {
     this.phase = 'lobby';
     this.targetManager.clearAll();
+    this.coachVoice.cancel();
     this.elSummaryModal.classList.add('hidden');
+    this.elCoachingHud.classList.add('hidden');
+    this.elCoachSummaryModal.classList.add('hidden');
     this.elLiveMetrics.classList.add('hidden');
     this.elDesktopBar.classList.add('hidden');
     this.btnStopRound.classList.add('hidden');
     this.elCenterCallout.classList.add('hidden');
     this.elLobby.classList.remove('hidden');
+    this.coachAvatar.setPlacement('side', this.rig.head.calibratedHeight);
+    this.coachAvatar.setHighlightColor(0x38bdf8);
+    this.coachAvatar.playDemo('idle');
+  }
+
+  public startCoachingDrill(): void {
+    this.audio.ensureInitialized();
+    this.coachVoice.cancel();
+    this.targetManager.clearAll();
+    this.rig.setAutoDodge(false, 0);
+
+    this.activeSouthpaw = this.workoutOptions.stanceMode === 'southpaw';
+    this.coachSteps = buildCoachDrillSequence(this.workoutOptions, this.activeSouthpaw);
+    this.coachResults = [];
+    this.coachStepIdx = 0;
+    this.coachSwingSide = null;
+    this.coachSwingTimer = 0;
+    this.coachSwingPeakSpeed = 0;
+    this.coachRetryCooldown = 0;
+
+    this.phase = 'coaching';
+    this.elLobby.classList.add('hidden');
+    this.elSummaryModal.classList.add('hidden');
+    this.elJoyConModal.classList.add('hidden');
+    this.elCoachSummaryModal.classList.add('hidden');
+    this.elLiveMetrics.classList.add('hidden');
+    this.btnStopRound.classList.add('hidden');
+    this.elCenterCallout.classList.add('hidden');
+    this.elCoachingHud.classList.remove('hidden');
+    this.elDesktopBar.classList.toggle('hidden', this.rig.isInXr());
+
+    this.coachAvatar.setPlacement('center', this.rig.head.calibratedHeight);
+    this.enterCoachStep(0);
+  }
+
+  private enterCoachStep(index: number): void {
+    if (index >= this.coachSteps.length) {
+      this.finishCoachingDrill();
+      return;
+    }
+
+    this.coachStepIdx = index;
+    const step = this.coachSteps[index];
+    this.coachSubState = 'demo';
+    this.coachStateTimer = step.kind === 'dodge' ? 2.0 : 1.7;
+    this.coachSwingSide = null;
+    this.coachSwingTimer = 0;
+    this.coachSwingPeakSpeed = 0;
+    this.coachRetryCooldown = 0.25;
+
+    this.elCoachStepCounter.textContent = `STEP ${index + 1} / ${this.coachSteps.length}`;
+    this.elCoachStatePill.textContent = 'WATCH COACH';
+    this.elCoachStatePill.className = 'coach-state-pill';
+    this.elCoachMoveTitle.textContent = step.label;
+    this.elCoachMoveHint.textContent = step.hintText;
+    this.elCoachGradeBox.classList.add('hidden');
+
+    this.coachAvatar.setHighlightColor(
+      step.hand === 'right' ? 0xf97316 : step.kind === 'dodge' ? 0x34d399 : 0x38bdf8
+    );
+    this.coachAvatar.playDemo(step.demoMove, true);
+    this.coachVoice.speak(step.cueSpeech, true);
+  }
+
+  private updateCoaching(dt: number): void {
+    const step = this.coachSteps[this.coachStepIdx];
+    if (!step) return;
+
+    if (this.coachRetryCooldown > 0) {
+      this.coachRetryCooldown -= dt;
+    }
+
+    if (this.coachSubState === 'demo') {
+      this.coachStateTimer -= dt;
+      if (this.coachStateTimer <= 0) {
+        this.coachSubState = 'waiting';
+        this.elCoachStatePill.textContent = 'YOUR TURN';
+        this.elCoachStatePill.className = 'coach-state-pill your-turn';
+        this.coachAvatar.setHighlightColor(0xeab308);
+        this.coachVoice.speak('Your turn!', false);
+      }
+      return;
+    }
+
+    if (this.coachSubState === 'feedback') {
+      this.coachStateTimer -= dt;
+      if (this.coachStateTimer <= 0) {
+        this.enterCoachStep(this.coachStepIdx + 1);
+      }
+      return;
+    }
+
+    // Sub-state: 'waiting' for the player to perform the move
+    if (step.kind === 'dodge') {
+      const cleared =
+        (step.obstacleType === 'duck' && this.rig.head.isDucking) ||
+        (step.obstacleType === 'slip-left' && this.rig.head.slipState === 'left') ||
+        (step.obstacleType === 'slip-right' && this.rig.head.slipState === 'right');
+
+      if (cleared) {
+        this.audio.playDodgeOutcome(true);
+        this.rig.pulseHaptic('left', 0.55, 70);
+        this.rig.pulseHaptic('right', 0.55, 70);
+        this.applyCoachGrade(step, 'S', 0, 'Awesome form! Clean defensive move!');
+      }
+      return;
+    }
+
+    // Punch grading: track peak velocity over a 120ms swing window once speed exceeds 2.0 m/s
+    if (this.coachSwingSide === null) {
+      if (this.coachRetryCooldown > 0) return;
+      const lSpd = this.rig.gloves.left.speed;
+      const rSpd = this.rig.gloves.right.speed;
+      if (lSpd >= 2.0 || rSpd >= 2.0) {
+        const side: HandSide = lSpd >= rSpd ? 'left' : 'right';
+        this.coachSwingSide = side;
+        this.coachSwingTimer = 0.12;
+        this.coachSwingPeakSpeed = this.rig.gloves[side].speed;
+        this.coachSwingPeakVel.copy(this.rig.gloves[side].velocity);
+      }
+      return;
+    }
+
+    const activeGlove = this.rig.gloves[this.coachSwingSide];
+    if (activeGlove.speed > this.coachSwingPeakSpeed) {
+      this.coachSwingPeakSpeed = activeGlove.speed;
+      this.coachSwingPeakVel.copy(activeGlove.velocity);
+    }
+
+    this.coachSwingTimer -= dt;
+    if (this.coachSwingTimer <= 0) {
+      const side = this.coachSwingSide;
+      const peakSpeed = this.coachSwingPeakSpeed;
+      const actualType = classifyPunchDirection(
+        this.coachSwingPeakVel.x,
+        this.coachSwingPeakVel.y,
+        this.coachSwingPeakVel.z
+      );
+
+      this.coachSwingSide = null;
+      this.coachSwingPeakSpeed = 0;
+
+      const attempt = gradeCoachPunch(step, side, actualType, peakSpeed);
+      if (!attempt.accepted) {
+        this.coachRetryCooldown = 0.45;
+        this.audio.playPunchImpact('WRONG_HAND', peakSpeed, false);
+        this.showCoachGradeBox('C', peakSpeed, attempt.tip);
+        this.coachVoice.speak(attempt.tip, true);
+        return;
+      }
+
+      this.audio.playPunchImpact(
+        attempt.grade === 'S' ? 'PERFECT' : attempt.grade === 'A' ? 'GREAT' : 'GOOD',
+        peakSpeed,
+        attempt.grade === 'S'
+      );
+      this.rig.pulseHaptic(side, attempt.grade === 'S' ? 0.95 : 0.65, 80);
+      this.applyCoachGrade(step, attempt.grade, peakSpeed, attempt.tip);
+    }
+  }
+
+  private showCoachGradeBox(grade: CoachGrade, speedMps: number, tip: string): void {
+    this.elCoachGradeBox.classList.remove('hidden');
+    this.elCoachGradeBadge.textContent = grade;
+    this.elCoachGradeBadge.className = `coach-grade-badge grade-${grade.toLowerCase()}`;
+    this.elCoachGradeSpeed.textContent =
+      speedMps > 0 ? `${speedMps.toFixed(1)} m/s` : 'CLEARED';
+    this.elCoachGradeTip.textContent = tip;
+  }
+
+  private applyCoachGrade(
+    step: CoachDrillStep,
+    grade: CoachGrade,
+    speedMps: number,
+    tip: string
+  ): void {
+    this.coachResults.push({ step, grade, speedMps, tip });
+    this.coachSubState = 'feedback';
+    this.coachStateTimer = 1.65;
+
+    this.elCoachStatePill.textContent = `GRADE: ${grade}`;
+    this.elCoachStatePill.className = 'coach-state-pill graded';
+    this.showCoachGradeBox(grade, speedMps, tip);
+    this.coachAvatar.setHighlightColor(
+      grade === 'S' ? 0xeab308 : grade === 'A' ? 0x34d399 : 0x38bdf8
+    );
+
+    const speechPraise =
+      grade === 'S'
+        ? `S rank! ${tip}`
+        : grade === 'A'
+          ? `Great, A rank! ${tip}`
+          : `Good try. ${tip}`;
+    this.coachVoice.speak(speechPraise, true);
+  }
+
+  private finishCoachingDrill(): void {
+    this.phase = 'summary';
+    this.elCoachingHud.classList.add('hidden');
+    this.elDesktopBar.classList.add('hidden');
+    this.coachAvatar.setHighlightColor(0x34d399);
+    this.coachAvatar.playDemo('idle');
+    this.audio.playRingBell(2);
+
+    const scoreMap: Record<CoachGrade, number> = { S: 4, A: 3, B: 2, C: 1 };
+    const avg =
+      this.coachResults.length > 0
+        ? this.coachResults.reduce((acc, r) => acc + scoreMap[r.grade], 0) /
+          this.coachResults.length
+        : 3;
+    const avgLetter: CoachGrade = avg >= 3.5 ? 'S' : avg >= 2.6 ? 'A' : avg >= 1.8 ? 'B' : 'C';
+
+    this.elCoachSumSub.textContent = `Average Grade: ${avgLetter} · ${this.coachResults.length} moves completed`;
+    this.elCoachResultsList.innerHTML = this.coachResults
+      .map(
+        (r) =>
+          `<div class="coach-result-item"><span>${r.step.label}</span><span class="coach-grade-badge grade-${r.grade.toLowerCase()}">${r.grade}</span></div>`
+      )
+      .join('');
+
+    this.elCoachSummaryModal.classList.remove('hidden');
+    this.coachVoice.speak(`Drill complete! Average grade ${avgLetter}. Awesome work!`, true);
   }
 
   private handleTargetHit(res: PunchResult): void {
@@ -1055,11 +1351,20 @@ class PulseBoxXrApp {
         this.coachVoice.speak('Box!', true);
       }
       this.arena.updateBeatPulse((nowSec * 2) % 1, 1);
+      this.coachAvatar.update(dt, nowSec, (nowSec * 2) % 1);
     } else if (this.phase === 'playing') {
       this.updatePlaying(dt);
+      const beatPhase = (this.stats.elapsedSeconds * (this.selectedRoutine.bpm / 60)) % 1;
+      this.coachAvatar.update(dt, nowSec, beatPhase);
+    } else if (this.phase === 'coaching') {
+      const idleBeat = ((nowSec * 1.9) % 1 + 1) % 1;
+      this.arena.updateBeatPulse(idleBeat, 1);
+      this.updateCoaching(dt);
+      this.coachAvatar.update(dt, nowSec, idleBeat);
     } else {
       const idleBeat = ((nowSec * (this.selectedRoutine.bpm / 60)) % 1 + 1) % 1;
       this.arena.updateBeatPulse(idleBeat, 1);
+      this.coachAvatar.update(dt, nowSec, idleBeat);
     }
 
     // 4. Update 3D World-Space Spatial HUD
@@ -1161,6 +1466,10 @@ class PulseBoxXrApp {
         }
 
         if (step.kind === 'target') {
+          this.coachAvatar.playDemo(
+            stepToCoachMove('target', { hand: step.hand, punchType: step.punchType }),
+            false
+          );
           this.targetManager.spawnTarget({
             hand: step.hand,
             punchType: step.punchType,
@@ -1174,6 +1483,10 @@ class PulseBoxXrApp {
             songTimeSec: this.stats.elapsedSeconds,
           });
         } else {
+          this.coachAvatar.playDemo(
+            stepToCoachMove('obstacle', { obstacleType: step.obstacleType }),
+            false
+          );
           this.targetManager.spawnObstacle({
             obstacleType: step.obstacleType,
             hitTimeSec,

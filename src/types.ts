@@ -8,7 +8,7 @@ export type ObstacleType = 'duck' | 'slip-left' | 'slip-right';
 
 export type EnvironmentMode = 'vr' | 'passthrough';
 
-export type GamePhase = 'lobby' | 'countdown' | 'playing' | 'paused' | 'summary';
+export type GamePhase = 'lobby' | 'countdown' | 'playing' | 'coaching' | 'paused' | 'summary';
 
 export type StanceMode = 'orthodox' | 'southpaw' | 'auto-switch';
 

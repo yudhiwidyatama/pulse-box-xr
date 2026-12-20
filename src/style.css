@@ -1164,10 +1164,200 @@ body {
   text-align: center;
 }
 
+/* Coaching Mode Launcher & Live Form Trainer HUD */
+.heading-right {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.coach-launch-chip {
+  appearance: none;
+  border: 1px solid hsla(45, 93%, 52%, 0.48);
+  background: hsla(45, 93%, 52%, 0.14);
+  color: var(--power-gold);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 0.16rem 0.48rem;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, transform 100ms ease;
+}
+
+.coach-launch-chip:hover {
+  background: hsla(45, 93%, 52%, 0.24);
+}
+
+.coaching-hud {
+  position: fixed;
+  top: 4.1rem;
+  left: 1.1rem;
+  z-index: 9;
+  width: min(304px, calc(100vw - 2.2rem));
+  background: var(--surface-slate);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 0.85rem 0.96rem;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 0.46rem;
+}
+
+.coach-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.coach-state-pill {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.16rem 0.44rem;
+  border-radius: 5px;
+  background: hsla(199, 89%, 49%, 0.2);
+  color: var(--lead-cyan-bright);
+  border: 1px solid hsla(199, 89%, 56%, 0.42);
+}
+
+.coach-state-pill.your-turn {
+  background: hsla(45, 93%, 52%, 0.18);
+  color: var(--power-gold);
+  border-color: hsla(45, 93%, 52%, 0.48);
+}
+
+.coach-state-pill.graded {
+  background: hsla(160, 84%, 40%, 0.2);
+  color: hsl(160, 84%, 66%);
+  border-color: hsla(160, 84%, 48%, 0.48);
+}
+
+.coach-move-title {
+  font-family: var(--font-display);
+  font-size: 1.72rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+}
+
+.coach-move-hint {
+  font-size: 0.76rem;
+  line-height: 1.32;
+  color: var(--text-secondary);
+}
+
+.coach-grade-box {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  background: hsla(217, 22%, 14%, 0.85);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 0.5rem 0.64rem;
+}
+
+.coach-grade-badge {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 800;
+}
+
+.grade-s {
+  background: hsla(45, 93%, 52%, 0.24);
+  color: var(--power-gold);
+  border: 1px solid hsla(45, 93%, 52%, 0.65);
+}
+
+.grade-a {
+  background: hsla(160, 84%, 40%, 0.22);
+  color: hsl(160, 84%, 68%);
+  border: 1px solid hsla(160, 84%, 48%, 0.6);
+}
+
+.grade-b {
+  background: hsla(199, 89%, 49%, 0.2);
+  color: var(--lead-cyan-bright);
+  border: 1px solid hsla(199, 89%, 56%, 0.55);
+}
+
+.grade-c {
+  background: hsla(0, 84%, 56%, 0.2);
+  color: hsl(0, 86%, 72%);
+  border: 1px solid hsla(0, 84%, 58%, 0.55);
+}
+
+.coach-grade-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.coach-grade-copy strong {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-primary);
+}
+
+.coach-hud-actions {
+  display: flex;
+  gap: 0.34rem;
+  margin-top: 0.16rem;
+}
+
+.coach-hud-actions .ctrl-btn {
+  flex: 1;
+  text-align: center;
+}
+
+.coach-results-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.38rem;
+  margin: 0.2rem 0;
+}
+
+.coach-result-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  background: hsla(217, 22%, 14%, 0.78);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 0.38rem 0.56rem;
+  font-size: 0.74rem;
+  color: var(--text-primary);
+}
+
+.coach-result-item .coach-grade-badge {
+  width: 24px;
+  height: 24px;
+  font-size: 0.96rem;
+  border-radius: 6px;
+}
+
 @media (max-width: 760px) {
   .routine-list,
   .pc-launch-row,
-  .jc-pair-grid {
+  .jc-pair-grid,
+  .coach-results-list {
     grid-template-columns: 1fr;
   }
 }

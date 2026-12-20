@@ -123,7 +123,12 @@
           <div class="routine-section">
             <div class="section-heading">
               <h2>Select Workout Routine</h2>
-              <span id="selected-bpm-tag" class="mono-tag">126 BPM · 95s</span>
+              <div class="heading-right">
+                <span id="selected-bpm-tag" class="mono-tag">126 BPM · 95s</span>
+                <button id="btn-start-coach" type="button" class="coach-launch-chip" title="Self-paced Coach Drill: watch example moves, perform them, and get graded">
+                  Coach Drill →
+                </button>
+              </div>
             </div>
             <div id="routine-list" class="routine-list" role="radiogroup" aria-label="Workout Routines"></div>
           </div>
@@ -385,6 +390,50 @@
             </button>
             <button id="btn-back-lobby" type="button" class="btn-outline">
               Change Routine
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Coaching Drill Live Card (compact side-positioned so center-ring coach stays unobstructed) -->
+      <aside id="coaching-hud" class="coaching-hud hidden" data-ui-interactive="true" aria-live="polite">
+        <div class="coach-hud-top">
+          <span id="coach-step-counter" class="mono-tag">STEP 1 / 8</span>
+          <span id="coach-state-pill" class="coach-state-pill">WATCH COACH</span>
+        </div>
+        <h2 id="coach-move-title" class="coach-move-title">Left Jab</h2>
+        <p id="coach-move-hint" class="coach-move-hint">Left hand straight punch · Key F</p>
+
+        <div id="coach-grade-box" class="coach-grade-box hidden">
+          <span id="coach-grade-badge" class="coach-grade-badge grade-s">S</span>
+          <div class="coach-grade-copy">
+            <strong id="coach-grade-speed">5.2 m/s</strong>
+            <span id="coach-grade-tip">Perfect form and snap!</span>
+          </div>
+        </div>
+
+        <div class="coach-hud-actions">
+          <button id="btn-coach-demo" type="button" class="ctrl-btn">Show Again</button>
+          <button id="btn-coach-skip" type="button" class="ctrl-btn">Skip</button>
+          <button id="btn-coach-exit" type="button" class="ctrl-btn btn-danger">Exit</button>
+        </div>
+      </aside>
+
+      <!-- Coaching Drill Summary Modal -->
+      <section id="coach-summary-modal" class="summary-modal hidden" data-ui-interactive="true" aria-labelledby="coach-sum-title">
+        <div class="summary-card">
+          <p class="eyebrow">COACHING DRILL COMPLETE</p>
+          <h2 id="coach-sum-title">Form Evaluation</h2>
+          <p id="coach-sum-sub" class="summary-sub">Average Grade: A</p>
+
+          <div id="coach-results-list" class="coach-results-list"></div>
+
+          <div class="summary-actions">
+            <button id="btn-coach-again" type="button" class="btn-primary btn-mr">
+              <span class="btn-title">Drill Again</span>
+            </button>
+            <button id="btn-coach-to-lobby" type="button" class="btn-outline">
+              Back to Lobby
             </button>
           </div>
         </div>
