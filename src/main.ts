@@ -73,6 +73,8 @@ class PulseBoxXrApp {
   private activeSouthpaw = false;
   private nextStanceSwitchSec = Infinity;
   private announcedTenSec = false;
+  private consecutiveMisses = 0;
+  private lastFeedbackVoiceMs = 0;
 
   private xrSupport: XrSupportInfo = {
     webxrAvailable: false,
@@ -314,6 +316,13 @@ class PulseBoxXrApp {
         this.triggerWallHitFlash();
         this.rig.pulseHaptic('left', 0.85, 140);
         this.rig.pulseHaptic('right', 0.85, 140);
+        const wallTip =
+          outcome.obstacleType === 'duck'
+            ? 'Watch the wall! Duck lower!'
+            : outcome.obstacleType === 'slip-left'
+              ? 'Watch the wall! Slip left!'
+              : 'Watch the wall! Slip right!';
+        this.speakFeedback(wallTip, 2200, true);
       }
       this.refreshHudDom();
     };
@@ -895,6 +904,7 @@ class PulseBoxXrApp {
 
     this.activeSouthpaw = this.workoutOptions.stanceMode === 'southpaw';
     this.announcedTenSec = false;
+    this.consecutiveMisses = 0;
     if (this.workoutOptions.stanceMode === 'auto-switch') {
       this.nextStanceSwitchSec =
         this.selectedRoutine.durationSeconds > 0
@@ -1204,13 +1214,22 @@ class PulseBoxXrApp {
     this.coachVoice.speak(`Drill complete! Average grade ${avgLetter}. Awesome work!`, true);
   }
 
+  private speakFeedback(text: string, cooldownMs = 2800, priority = false): void {
+    const now = performance.now();
+    if (now - this.lastFeedbackVoiceMs < cooldownMs) return;
+    this.lastFeedbackVoiceMs = now;
+    this.coachVoice.speak(text, priority);
+  }
+
   private handleTargetHit(res: PunchResult): void {
     this.stats.targetsTotal += 1;
+    this.consecutiveMisses = 0;
     this.audio.playPunchImpact(res.judgment, res.speed, res.powerTarget);
 
     if (res.judgment === 'WRONG_HAND') {
       this.breakCombo();
       this.rig.pulseHaptic(res.hand, 0.35, 90);
+      this.speakFeedback('Wrong hand!', 2400, true);
       this.refreshHudDom();
       return;
     }
@@ -1220,8 +1239,23 @@ class PulseBoxXrApp {
       this.stats.perfectHits += 1;
     }
 
+    if (res.judgment === 'WEAK') {
+      this.speakFeedback('Hit harder!', 3200);
+    } else if (res.judgment === 'BAD_ANGLE') {
+      const angleTip =
+        res.punchType === 'hook'
+          ? 'Hook wider!'
+          : res.punchType === 'uppercut'
+            ? 'Uppercut up!'
+            : 'Punch straight!';
+      this.speakFeedback(angleTip, 3200);
+    }
+
     if (res.judgment !== 'WEAK') {
       this.incrementCombo();
+      if (this.stats.combo === 10 || this.stats.combo === 20 || this.stats.combo === 30) {
+        this.speakFeedback('Nice streak!', 4500);
+      }
     }
 
     const earned = res.points * this.stats.multiplier;
@@ -1246,7 +1280,11 @@ class PulseBoxXrApp {
 
   private handleTargetMiss(): void {
     this.stats.targetsTotal += 1;
+    this.consecutiveMisses += 1;
     this.breakCombo();
+    if (this.consecutiveMisses >= 2) {
+      this.speakFeedback('Hands up!', 3800);
+    }
     this.refreshHudDom();
   }
 
@@ -1462,7 +1500,6 @@ class PulseBoxXrApp {
       if (step) {
         if (step.callout) {
           this.stats.currentCallout = step.callout;
-          this.coachVoice.speakCallout(step.callout);
         }
 
         if (step.kind === 'target') {
@@ -1487,6 +1524,13 @@ class PulseBoxXrApp {
             stepToCoachMove('obstacle', { obstacleType: step.obstacleType }),
             false
           );
+          const wallCue =
+            step.obstacleType === 'duck'
+              ? 'Duck!'
+              : step.obstacleType === 'slip-left'
+                ? 'Slip left!'
+                : 'Slip right!';
+          this.coachVoice.speak(wallCue, false);
           this.targetManager.spawnObstacle({
             obstacleType: step.obstacleType,
             hitTimeSec,
