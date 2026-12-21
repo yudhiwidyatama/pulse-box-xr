@@ -57,6 +57,7 @@ export const DEFAULT_WORKOUT_OPTIONS: WorkoutOptions = {
   allowBodyShots: true,
   sitFitMode: false,
   voiceCoach: true,
+  arenaTheme: 'midnight',
 };
 
 function toLocalDateKey(date = new Date()): string {
@@ -93,6 +94,10 @@ export function loadWorkoutOptions(): WorkoutOptions {
       allowBodyShots: parsed.allowBodyShots !== false,
       sitFitMode: Boolean(parsed.sitFitMode),
       voiceCoach: parsed.voiceCoach !== false,
+      arenaTheme:
+        parsed.arenaTheme === 'rooftop' || parsed.arenaTheme === 'championship'
+          ? parsed.arenaTheme
+          : 'midnight',
     };
   } catch {
     return { ...DEFAULT_WORKOUT_OPTIONS };

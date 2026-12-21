@@ -12,6 +12,8 @@ export type GamePhase = 'lobby' | 'countdown' | 'playing' | 'coaching' | 'paused
 
 export type StanceMode = 'orthodox' | 'southpaw' | 'auto-switch';
 
+export type ArenaTheme = 'midnight' | 'rooftop' | 'championship';
+
 export interface WorkoutOptions {
   stanceMode: StanceMode;
   allowSquats: boolean;
@@ -19,6 +21,7 @@ export interface WorkoutOptions {
   allowBodyShots: boolean;
   sitFitMode: boolean;
   voiceCoach: boolean;
+  arenaTheme: ArenaTheme;
 }
 
 export type HitJudgment =

@@ -16,6 +16,8 @@ export interface ActiveTarget {
   id: number;
   mesh: THREE.Group;
   timingRing: THREE.Mesh;
+  shadow: THREE.Mesh;
+  shadowMat: THREE.MeshBasicMaterial;
   hand: HandSide;
   punchType: PunchType;
   lane: LaneIndex;
@@ -34,6 +36,8 @@ export interface ActiveObstacle {
   mesh: THREE.Group;
   bodyMat: THREE.MeshStandardMaterial;
   frameMat: THREE.MeshBasicMaterial;
+  shadow: THREE.Mesh;
+  shadowMat: THREE.MeshBasicMaterial;
   obstacleType: ObstacleType;
   hitTimeSec: number;
   approachSpeed: number;
@@ -115,13 +119,36 @@ export class TargetAndObstacleManager {
   private readonly faceTextureCache = new Map<string, THREE.CanvasTexture>();
   private readonly bannerTextureCache = new Map<ObstacleType, THREE.CanvasTexture>();
   private readonly shardGeo = new THREE.OctahedronGeometry(0.032, 0);
+  private readonly shadowGeo: THREE.PlaneGeometry;
+  private readonly blobShadowTex: THREE.CanvasTexture;
 
   public onTargetHit?: (result: PunchResult) => void;
   public onTargetMiss?: (hand: HandSide, punchType: PunchType, pos: THREE.Vector3) => void;
   public onObstacleResolved?: (outcome: ObstacleOutcome) => void;
 
   constructor(scene: THREE.Scene) {
+    this.shadowGeo = new THREE.PlaneGeometry(1, 1);
+    this.shadowGeo.rotateX(-Math.PI / 2);
+    this.blobShadowTex = this.createBlobShadowTexture();
     scene.add(this.root);
+  }
+
+  private createBlobShadowTexture(): THREE.CanvasTexture {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    const cx = size * 0.5;
+    const grad = ctx.createRadialGradient(cx, cx, 4, cx, cx, cx);
+    grad.addColorStop(0, 'rgba(4, 8, 18, 0.56)');
+    grad.addColorStop(0.55, 'rgba(4, 8, 18, 0.22)');
+    grad.addColorStop(1, 'rgba(4, 8, 18, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   public clearAll(): void {
@@ -176,14 +203,17 @@ export class TargetAndObstacleManager {
     const timeUntilHit = hitTimeSec - songTimeSec;
     const z = STRIKE_ZONE_Z - timeUntilHit * approachSpeed;
 
-    const { group, timingRing } = this.buildTargetPadMesh(hand, punchType, power);
+    const { group, timingRing, shadow, shadowMat } = this.buildTargetPadMesh(hand, punchType, power);
     group.position.set(x, y, z);
+    shadow.position.set(0, -y + 0.014, 0);
     this.root.add(group);
 
     this.activeTargets.push({
       id: this.nextId++,
       mesh: group,
       timingRing,
+      shadow,
+      shadowMat,
       hand,
       punchType,
       lane,
@@ -253,13 +283,14 @@ export class TargetAndObstacleManager {
     const frontZ = -timeUntilArrive * approachSpeed;
     const centerZ = frontZ - depthMeters * 0.5;
 
-    const { group, bodyMat, frameMat } = this.buildObstacleMesh(
+    const { group, bodyMat, frameMat, shadow, shadowMat } = this.buildObstacleMesh(
       obstacleType,
       width,
       height,
       depthMeters
     );
     group.position.set(centerX, centerY, centerZ);
+    shadow.position.set(0, -centerY + 0.013, 0);
     this.root.add(group);
 
     this.activeObstacles.push({
@@ -267,6 +298,8 @@ export class TargetAndObstacleManager {
       mesh: group,
       bodyMat,
       frameMat,
+      shadow,
+      shadowMat,
       obstacleType,
       hitTimeSec,
       approachSpeed,
@@ -287,7 +320,12 @@ export class TargetAndObstacleManager {
     hand: HandSide,
     punchType: PunchType,
     power: boolean
-  ): { group: THREE.Group; timingRing: THREE.Mesh } {
+  ): {
+    group: THREE.Group;
+    timingRing: THREE.Mesh;
+    shadow: THREE.Mesh;
+    shadowMat: THREE.MeshBasicMaterial;
+  } {
     const outerGroup = new THREE.Group();
     const padPivot = new THREE.Group();
 
@@ -373,8 +411,19 @@ export class TargetAndObstacleManager {
     trail.position.z = -0.36;
     outerGroup.add(trail);
 
+    // Flat ground blob shadow (attached to outerGroup so tilted hooks/uppercuts keep shadow horizontal)
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: this.blobShadowTex,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    });
+    const shadow = new THREE.Mesh(this.shadowGeo, shadowMat);
+    shadow.scale.set(0.48 * scale, 1, 0.48 * scale);
+    outerGroup.add(shadow);
+
     outerGroup.add(padPivot);
-    return { group: outerGroup, timingRing };
+    return { group: outerGroup, timingRing, shadow, shadowMat };
   }
 
   private getTargetFaceTexture(
@@ -464,6 +513,8 @@ export class TargetAndObstacleManager {
     group: THREE.Group;
     bodyMat: THREE.MeshStandardMaterial;
     frameMat: THREE.MeshBasicMaterial;
+    shadow: THREE.Mesh;
+    shadowMat: THREE.MeshBasicMaterial;
   } {
     const group = new THREE.Group();
 
@@ -507,7 +558,18 @@ export class TargetAndObstacleManager {
       group.add(barMesh);
     }
 
-    return { group, bodyMat, frameMat };
+    // Soft ground footprint shadow for barrier depth readability in VR and MR
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: this.blobShadowTex,
+      transparent: true,
+      opacity: 0.46,
+      depthWrite: false,
+    });
+    const shadow = new THREE.Mesh(this.shadowGeo, shadowMat);
+    shadow.scale.set(width * 1.15, 1, depth * 1.15);
+    group.add(shadow);
+
+    return { group, bodyMat, frameMat, shadow, shadowMat };
   }
 
   private getObstacleBannerTexture(obstacleType: ObstacleType): THREE.CanvasTexture {
@@ -589,6 +651,12 @@ export class TargetAndObstacleManager {
 
       target.position.set(desiredX, desiredY, z);
       target.mesh.position.copy(target.position);
+
+      // Keep blob shadow flush on floor and modulate opacity by distance and tier
+      target.shadow.position.set(0, -desiredY + 0.014, 0);
+      const fadeIn = THREE.MathUtils.clamp((z - -13.5) / 5.5, 0, 1);
+      const tierBase = target.tier === 'body' ? 0.48 : 0.34;
+      target.shadowMat.opacity = tierBase * fadeIn;
 
       // Animate shrinking timing ring as target approaches strike zone
       const approachFrac = THREE.MathUtils.clamp(
@@ -755,11 +823,13 @@ export class TargetAndObstacleManager {
       const backZ = frontZ - obs.depthMeters;
       const centerZ = (frontZ + backZ) * 0.5;
 
+      const centerY = (worldMinY + worldMaxY) * 0.5;
       obs.mesh.position.set(
         (worldMinX + worldMaxX) * 0.5,
-        (worldMinY + worldMaxY) * 0.5,
+        centerY,
         centerZ
       );
+      obs.shadow.position.set(0, -centerY + 0.013, 0);
 
       // Live clearance feedback: check if player's head XY is currently clear of barrier
       const headClearXY =

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LEFT_COLOR, RIGHT_COLOR } from './arena';
+import { LEFT_COLOR, POWER_COLOR, RIGHT_COLOR } from './arena';
 
 export type CoachDemoMove =
   | 'idle'
@@ -20,6 +20,126 @@ interface ActiveDemo {
   slowMode: boolean;
 }
 
+interface ActiveCelebration {
+  kind: 'streak' | 'victory';
+  elapsed: number;
+  duration: number;
+}
+
+/**
+ * Lightweight pre-allocated additive ribbon trail attached to each coach glove.
+ * Zero per-frame heap allocations; fades out automatically when the glove is idle.
+ */
+class GloveTrail {
+  public readonly mesh: THREE.Mesh;
+  private readonly mat: THREE.MeshBasicMaterial;
+  private readonly positions: Float32Array;
+  private readonly posAttr: THREE.BufferAttribute;
+  private readonly history: THREE.Vector3[];
+  private readonly prevPos = new THREE.Vector3();
+  private readonly tangent = new THREE.Vector3();
+  private readonly side = new THREE.Vector3();
+  private readonly viewForward = new THREE.Vector3(0, 0, 1);
+  private readonly segments = 10;
+  private initialized = false;
+  private opacity = 0;
+
+  constructor(colorHex: number) {
+    this.history = Array.from({ length: this.segments }, () => new THREE.Vector3());
+    this.positions = new Float32Array(this.segments * 2 * 3);
+
+    const geo = new THREE.BufferGeometry();
+    this.posAttr = new THREE.BufferAttribute(this.positions, 3);
+    this.posAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', this.posAttr);
+
+    const indices: number[] = [];
+    for (let i = 0; i < this.segments - 1; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, b, c, b, d, c);
+    }
+    geo.setIndex(indices);
+
+    this.mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+
+    this.mesh = new THREE.Mesh(geo, this.mat);
+    this.mesh.frustumCulled = false;
+  }
+
+  public reset(pos?: THREE.Vector3): void {
+    this.opacity = 0;
+    this.mat.opacity = 0;
+    if (pos) {
+      this.prevPos.copy(pos);
+      for (let i = 0; i < this.segments; i++) {
+        this.history[i].copy(pos);
+      }
+      this.initialized = true;
+    } else {
+      this.initialized = false;
+    }
+  }
+
+  public update(headPos: THREE.Vector3, dt: number): void {
+    if (!this.initialized) {
+      this.reset(headPos);
+      return;
+    }
+
+    const speed = headPos.distanceTo(this.prevPos) / Math.max(dt, 1e-3);
+    this.prevPos.copy(headPos);
+
+    // Shift trail history back from tail toward head
+    for (let i = this.segments - 1; i > 0; i--) {
+      this.history[i].copy(this.history[i - 1]);
+    }
+    this.history[0].copy(headPos);
+
+    for (let i = 0; i < this.segments; i++) {
+      const curr = this.history[i];
+      const next = i < this.segments - 1 ? this.history[i + 1] : this.history[i - 1];
+      this.tangent.subVectors(curr, next);
+      if (this.tangent.lengthSq() < 1e-6) {
+        this.tangent.set(0, 1, 0);
+      } else {
+        this.tangent.normalize();
+      }
+      this.side.crossVectors(this.tangent, this.viewForward);
+      if (this.side.lengthSq() < 1e-4) {
+        this.side.set(1, 0, 0);
+      } else {
+        this.side.normalize();
+      }
+
+      const frac = i / (this.segments - 1);
+      const halfWidth = THREE.MathUtils.lerp(0.055, 0.004, frac);
+      const vIdx = i * 6;
+      this.positions[vIdx] = curr.x - this.side.x * halfWidth;
+      this.positions[vIdx + 1] = curr.y - this.side.y * halfWidth;
+      this.positions[vIdx + 2] = curr.z - this.side.z * halfWidth;
+      this.positions[vIdx + 3] = curr.x + this.side.x * halfWidth;
+      this.positions[vIdx + 4] = curr.y + this.side.y * halfWidth;
+      this.positions[vIdx + 5] = curr.z + this.side.z * halfWidth;
+    }
+    this.posAttr.needsUpdate = true;
+
+    const targetOpacity = THREE.MathUtils.clamp((speed - 0.75) * 0.26, 0, 0.58);
+    const fadeRate = targetOpacity > this.opacity ? 16 : 9;
+    this.opacity = THREE.MathUtils.lerp(this.opacity, targetOpacity, 1 - Math.exp(-fadeRate * dt));
+    this.mat.opacity = this.opacity;
+  }
+}
+
 /**
  * Stylised articulated 3D boxing coach built with procedural Three.js geometry.
  * Uses mirror-trainer color coding (viewer-left glove = Cyan, viewer-right = Orange)
@@ -36,6 +156,15 @@ export class BoxingCoachAvatar {
   private readonly rightGlove: THREE.Group;
   private readonly leftGloveGlow: THREE.MeshStandardMaterial;
   private readonly rightGloveGlow: THREE.MeshStandardMaterial;
+  private readonly leftTrail: GloveTrail;
+  private readonly rightTrail: GloveTrail;
+
+  private readonly bootL: THREE.Mesh;
+  private readonly bootR: THREE.Mesh;
+  private readonly bodyShadow: THREE.Mesh;
+  private readonly bodyShadowMat: THREE.MeshBasicMaterial;
+  private readonly bootShadowL: THREE.Mesh;
+  private readonly bootShadowR: THREE.Mesh;
 
   private readonly leftUpperArm: THREE.Mesh;
   private readonly leftForeArm: THREE.Mesh;
@@ -61,6 +190,10 @@ export class BoxingCoachAvatar {
   private targetScale = 1.0;
 
   private activeDemo: ActiveDemo | null = null;
+  private celebration: ActiveCelebration | null = null;
+  private baseHighlightHex = 0x38bdf8;
+  private southpaw = false;
+  private stanceBlend = 0; // 0 = Orthodox, 1 = Southpaw
   private enabled = true;
 
   // Reusable scratch vectors for limb IK placement
@@ -141,6 +274,37 @@ export class BoxingCoachAvatar {
     this.coachLight.position.set(0, 2.35, 1.35);
     this.root.add(this.coachLight);
 
+    // Soft ground blob shadows beneath torso & boots for strong spatial grounding
+    const shadowTex = this.createBlobShadowTexture();
+    this.bodyShadowMat = new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    this.bodyShadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), this.bodyShadowMat);
+    this.bodyShadow.rotation.x = -Math.PI / 2;
+    this.bodyShadow.position.y = 0.008;
+    this.root.add(this.bodyShadow);
+
+    const bootShadowGeo = new THREE.CircleGeometry(0.11, 20);
+    const bootShadowMat = new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+    });
+    this.bootShadowL = new THREE.Mesh(bootShadowGeo, bootShadowMat);
+    this.bootShadowL.rotation.x = -Math.PI / 2;
+    this.bootShadowL.scale.set(0.85, 1.35, 1);
+    this.bootShadowL.position.set(this._footL.x, 0.009, this._footL.z);
+
+    this.bootShadowR = new THREE.Mesh(bootShadowGeo, bootShadowMat);
+    this.bootShadowR.rotation.x = -Math.PI / 2;
+    this.bootShadowR.scale.set(0.85, 1.35, 1);
+    this.bootShadowR.position.set(this._footR.x, 0.009, this._footR.z);
+    this.root.add(this.bootShadowL, this.bootShadowR);
+
     // Soft radial floor spotlight pool under the coach
     this.stagePoolMat = new THREE.MeshBasicMaterial({
       map: this.createStagePoolTexture(),
@@ -169,14 +333,14 @@ export class BoxingCoachAvatar {
     stanceRing.position.y = 0.012;
     this.root.add(stanceRing);
 
-    // Subtle athletic boots
+    // Subtle athletic boots (stance-aware footwork updated every frame)
     const bootGeo = new THREE.CapsuleGeometry(0.055, 0.09, 6, 12);
     bootGeo.rotateX(Math.PI / 2);
-    const bootL = new THREE.Mesh(bootGeo, trimMat);
-    bootL.position.copy(this._footL);
-    const bootR = new THREE.Mesh(bootGeo, trimMat);
-    bootR.position.copy(this._footR);
-    this.root.add(bootL, bootR);
+    this.bootL = new THREE.Mesh(bootGeo, trimMat);
+    this.bootL.position.copy(this._footL);
+    this.bootR = new THREE.Mesh(bootGeo, trimMat);
+    this.bootR.position.copy(this._footR);
+    this.root.add(this.bootL, this.bootR);
 
     // Legs (dynamically stretched between hips, knees, and boots) + knee joint caps
     const thighGeo = new THREE.CylinderGeometry(0.068, 0.054, 1, 12);
@@ -303,14 +467,34 @@ export class BoxingCoachAvatar {
       this.rightElbowJoint
     );
 
-    // Mirror-coded boxing gloves (viewer-left = Cyan, viewer-right = Orange)
+    // Mirror-coded boxing gloves (viewer-left = Cyan, viewer-right = Orange) + motion trails
     this.leftGlove = this.buildGlove(LEFT_COLOR, this.leftGloveGlow);
     this.rightGlove = this.buildGlove(RIGHT_COLOR, this.rightGloveGlow);
-    this.torsoPivot.add(this.leftGlove, this.rightGlove);
+    this.leftTrail = new GloveTrail(LEFT_COLOR);
+    this.rightTrail = new GloveTrail(RIGHT_COLOR);
+    this.torsoPivot.add(this.leftGlove, this.rightGlove, this.leftTrail.mesh, this.rightTrail.mesh);
 
     this.root.position.copy(this.targetPos);
     this.root.rotation.y = this.targetRotY;
     scene.add(this.root);
+  }
+
+  private createBlobShadowTexture(): THREE.CanvasTexture {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    const cx = size * 0.5;
+    const grad = ctx.createRadialGradient(cx, cx, 4, cx, cx, cx);
+    grad.addColorStop(0, 'rgba(4, 8, 18, 0.62)');
+    grad.addColorStop(0.5, 'rgba(4, 8, 18, 0.24)');
+    grad.addColorStop(1, 'rgba(4, 8, 18, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   private createStagePoolTexture(): THREE.CanvasTexture {
@@ -369,6 +553,10 @@ export class BoxingCoachAvatar {
     return this.enabled;
   }
 
+  public setStance(southpaw: boolean): void {
+    this.southpaw = southpaw;
+  }
+
   /**
    * Moves the coach smoothly between side-ring (clear of oncoming pads) and
    * center-ring (for Coaching Drill demonstrations & lobby stance).
@@ -386,11 +574,15 @@ export class BoxingCoachAvatar {
       this.stanceRingMat.opacity = 0.36;
       this.stagePoolMat.opacity = 0.24;
     }
+    this.leftTrail.reset();
+    this.rightTrail.reset();
   }
 
   public playDemo(move: CoachDemoMove, slowMode = false): void {
     if (move === 'idle') {
       this.activeDemo = null;
+      this.leftTrail.reset();
+      this.rightTrail.reset();
       return;
     }
     const baseDur =
@@ -403,7 +595,23 @@ export class BoxingCoachAvatar {
     };
   }
 
+  public triggerCelebration(kind: 'streak' | 'victory'): void {
+    this.celebration = {
+      kind,
+      elapsed: 0,
+      duration: kind === 'victory' ? 2.5 : 0.95,
+    };
+    if (kind === 'victory') {
+      this.activeDemo = null;
+    }
+  }
+
   public setHighlightColor(hex: number): void {
+    this.baseHighlightHex = hex;
+    this.applyHighlightHex(hex);
+  }
+
+  private applyHighlightHex(hex: number): void {
     this.coreMat.emissive.setHex(hex);
     this.coreMat.color.setHex(hex);
     this.visorMat.emissive.setHex(hex);
@@ -421,19 +629,34 @@ export class BoxingCoachAvatar {
     const s = THREE.MathUtils.lerp(this.root.scale.x, this.targetScale, smooth);
     this.root.scale.setScalar(s);
 
-    // Subtle rhythmic boxer bounce on the beat
+    // Smooth stance footwork blend (Orthodox <-> Southpaw)
+    const stanceTarget = this.southpaw ? 1 : 0;
+    this.stanceBlend = THREE.MathUtils.lerp(this.stanceBlend, stanceTarget, 1 - Math.exp(-8 * dt));
+    this._footL.z = THREE.MathUtils.lerp(0.14, -0.14, this.stanceBlend);
+    this._footR.z = THREE.MathUtils.lerp(-0.14, 0.14, this.stanceBlend);
+    this.bootL.position.copy(this._footL);
+    this.bootR.position.copy(this._footR);
+    this.bootL.rotation.y = THREE.MathUtils.lerp(0.16, -0.08, this.stanceBlend);
+    this.bootR.rotation.y = THREE.MathUtils.lerp(0.08, -0.16, this.stanceBlend);
+    this.bootShadowL.position.set(this._footL.x, 0.009, this._footL.z);
+    this.bootShadowR.position.set(this._footR.x, 0.009, this._footR.z);
+
+    // Subtle rhythmic boxer bounce on the beat & natural stance guard yaw
     const bounce = Math.sin(beatPhase * Math.PI * 2) * 0.022;
+    const stanceYaw = THREE.MathUtils.lerp(0.1, -0.1, this.stanceBlend);
     let hipY = 0.9 + bounce;
     let hipX = 0;
-    let torsoYaw = Math.sin(nowSec * 1.6) * 0.05;
+    let torsoYaw = stanceYaw + Math.sin(nowSec * 1.6) * 0.05;
     let torsoLeanZ = 0;
     let torsoLeanX = 0.06;
 
-    // Default mirror-guard glove positions (near chin, facing +Z toward player)
+    // Default mirror-guard glove positions (lead hand slightly forward)
     const bobL = Math.sin(nowSec * 3.4) * 0.015;
     const bobR = Math.sin(nowSec * 3.4 + 1.3) * 0.015;
-    this._glovePosL.set(-0.22, 0.44 + bobL, 0.28);
-    this._glovePosR.set(0.22, 0.44 + bobR, 0.28);
+    const leadZOffsetL = THREE.MathUtils.lerp(0.04, -0.02, this.stanceBlend);
+    const leadZOffsetR = THREE.MathUtils.lerp(-0.02, 0.04, this.stanceBlend);
+    this._glovePosL.set(-0.22, 0.44 + bobL, 0.28 + leadZOffsetL);
+    this._glovePosR.set(0.22, 0.44 + bobR, 0.28 + leadZOffsetR);
 
     let glowL = 0.65;
     let glowR = 0.65;
@@ -514,12 +737,42 @@ export class BoxingCoachAvatar {
       }
     }
 
+    // Milestone / round-end celebration overlay
+    if (this.celebration) {
+      this.celebration.elapsed += dt;
+      const t = Math.min(1, this.celebration.elapsed / this.celebration.duration);
+      const cycles = this.celebration.kind === 'victory' ? 4 : 2;
+      const hop = Math.abs(Math.sin(t * Math.PI * cycles));
+      hipY += hop * 0.055;
+      this.applyHighlightHex(POWER_COLOR);
+
+      if (this.celebration.kind === 'victory' || !this.activeDemo) {
+        const pump = Math.sin(t * Math.PI * cycles * 2) * 0.08;
+        this._glovePosL.set(-0.28, 0.72 + pump, 0.16);
+        this._glovePosR.set(0.28, 0.72 + pump, 0.16);
+        torsoLeanX = -0.06;
+        glowL = 1.8;
+        glowR = 1.8;
+      }
+
+      if (this.celebration.elapsed >= this.celebration.duration) {
+        this.celebration = null;
+        this.applyHighlightHex(this.baseHighlightHex);
+      }
+    }
+
     // Apply torso & hip transforms
     this.hips.position.set(hipX, hipY, 0);
     this.torsoPivot.rotation.set(torsoLeanX, torsoYaw, torsoLeanZ);
     this.headPivot.rotation.set(-torsoLeanX * 0.5, -torsoYaw * 0.45, -torsoLeanZ * 0.4);
 
-    // Position gloves
+    // Update body ground blob shadow (tracks lateral slip & squat depth)
+    const squatFactor = Math.max(0, 0.9 - hipY);
+    this.bodyShadow.position.x = hipX;
+    this.bodyShadow.scale.setScalar(1 + squatFactor * 0.25);
+    this.bodyShadowMat.opacity = THREE.MathUtils.clamp(0.72 + squatFactor * 0.35, 0.58, 0.88);
+
+    // Position gloves & update punch-trail ribbons
     this.leftGlove.position.copy(this._glovePosL);
     this.rightGlove.position.copy(this._glovePosR);
     this.leftGlove.rotation.set(0, 0, 0);
@@ -527,6 +780,9 @@ export class BoxingCoachAvatar {
 
     this.leftGloveGlow.emissiveIntensity = glowL;
     this.rightGloveGlow.emissiveIntensity = glowR;
+
+    this.leftTrail.update(this._glovePosL, dt);
+    this.rightTrail.update(this._glovePosR, dt);
 
     // Solve clean bent-elbow positions for both arms
     this._elbowL.set(

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { EnvironmentMode } from './types';
+import type { ArenaTheme, EnvironmentMode } from './types';
 
 export const STRIKE_ZONE_Z = -0.58;
 export const SPAWN_Z = -13.5;
@@ -9,6 +9,164 @@ export const LEFT_COLOR = 0x0ea5e9; // Electric Sky Cyan
 export const RIGHT_COLOR = 0xf97316; // Solar Vermilion
 export const POWER_COLOR = 0xeab308; // Championship Gold
 
+interface ArenaThemeConfig {
+  bgHex: number;
+  fogDensity: number;
+  floorTile: string;
+  floorSeam: string;
+  floorGrid: string;
+  floorRoughness: number;
+  floorMetalness: number;
+  runwayHex: number;
+  runwayRoughness: number;
+  runwayMetalness: number;
+  pillarHex: number;
+  pillarRoughness: number;
+  pillarMetalness: number;
+  ceilingLightHex: number;
+  ceilingLightOpacity: number;
+  backdropStops: [string, string, string, string];
+  backdropGlowLeft: string;
+  backdropGlowRight: string;
+  backdropRibs: string;
+  backdropHorizonLine: string;
+  rooftopSkyline?: boolean;
+  portalHex: number;
+  portalHaloHex: number;
+  envBgHex: number;
+  envOverhead: [number, number, number];
+  envFront: [number, number, number];
+  envLeft: [number, number, number];
+  envRight: [number, number, number];
+  envBounceHex: number;
+  envIntensity: number;
+  hemiSkyHex: number;
+  hemiGroundHex: number;
+  hemiIntensity: number;
+  keyHex: number;
+  keyIntensity: number;
+  rimHex: number;
+  rimIntensity: number;
+}
+
+const ARENA_THEMES: Record<ArenaTheme, ArenaThemeConfig> = {
+  midnight: {
+    bgHex: 0x131d31,
+    fogDensity: 0.024,
+    floorTile: '#182438',
+    floorSeam: '#263856',
+    floorGrid: 'rgba(148, 163, 184, 0.14)',
+    floorRoughness: 0.64,
+    floorMetalness: 0.16,
+    runwayHex: 0x1e2c44,
+    runwayRoughness: 0.56,
+    runwayMetalness: 0.22,
+    pillarHex: 0x425470,
+    pillarRoughness: 0.36,
+    pillarMetalness: 0.52,
+    ceilingLightHex: 0xdbeafe,
+    ceilingLightOpacity: 0.72,
+    backdropStops: ['#0f172a', '#1a2944', '#2a4168', '#1c2b45'],
+    backdropGlowLeft: 'rgba(56, 189, 248, 0.16)',
+    backdropGlowRight: 'rgba(249, 115, 22, 0.12)',
+    backdropRibs: 'rgba(148, 197, 255, 0.08)',
+    backdropHorizonLine: 'rgba(125, 211, 252, 0.22)',
+    portalHex: 0x38bdf8,
+    portalHaloHex: 0x7dd3fc,
+    envBgHex: 0x22304a,
+    envOverhead: [1.7, 1.9, 2.3],
+    envFront: [1.4, 1.45, 1.45],
+    envLeft: [0.35, 1.35, 2.1],
+    envRight: [2.1, 0.95, 0.35],
+    envBounceHex: 0x3b4d6b,
+    envIntensity: 0.62,
+    hemiSkyHex: 0xe0f2fe,
+    hemiGroundHex: 0x3b4c68,
+    hemiIntensity: 1.15,
+    keyHex: 0xfffaf0,
+    keyIntensity: 1.5,
+    rimHex: 0x7dd3fc,
+    rimIntensity: 1.15,
+  },
+  rooftop: {
+    bgHex: 0x7bb4e3,
+    fogDensity: 0.014,
+    floorTile: '#475569',
+    floorSeam: '#64748b',
+    floorGrid: 'rgba(226, 232, 240, 0.16)',
+    floorRoughness: 0.8,
+    floorMetalness: 0.08,
+    runwayHex: 0x243247,
+    runwayRoughness: 0.68,
+    runwayMetalness: 0.12,
+    pillarHex: 0x94a3b8,
+    pillarRoughness: 0.38,
+    pillarMetalness: 0.42,
+    ceilingLightHex: 0xfffbeb,
+    ceilingLightOpacity: 0.65,
+    backdropStops: ['#2b6cb0', '#60a5fa', '#bae6fd', '#8ab8e0'],
+    backdropGlowLeft: 'rgba(255, 251, 235, 0.24)',
+    backdropGlowRight: 'rgba(253, 224, 71, 0.18)',
+    backdropRibs: 'rgba(255, 255, 255, 0.06)',
+    backdropHorizonLine: 'rgba(240, 249, 255, 0.45)',
+    rooftopSkyline: true,
+    portalHex: 0x0284c7,
+    portalHaloHex: 0xe0f2fe,
+    envBgHex: 0x7aaee0,
+    envOverhead: [1.9, 1.95, 1.85],
+    envFront: [1.45, 1.45, 1.4],
+    envLeft: [0.8, 1.35, 1.8],
+    envRight: [1.7, 1.45, 1.1],
+    envBounceHex: 0x64748b,
+    envIntensity: 0.68,
+    hemiSkyHex: 0xf0f9ff,
+    hemiGroundHex: 0x64748b,
+    hemiIntensity: 1.35,
+    keyHex: 0xfff7ed,
+    keyIntensity: 1.65,
+    rimHex: 0xbae6fd,
+    rimIntensity: 1.0,
+  },
+  championship: {
+    bgHex: 0x1b150f,
+    fogDensity: 0.024,
+    floorTile: '#211c16',
+    floorSeam: '#3f3322',
+    floorGrid: 'rgba(251, 191, 36, 0.11)',
+    floorRoughness: 0.62,
+    floorMetalness: 0.18,
+    runwayHex: 0x2a2219,
+    runwayRoughness: 0.56,
+    runwayMetalness: 0.24,
+    pillarHex: 0x6c5739,
+    pillarRoughness: 0.34,
+    pillarMetalness: 0.56,
+    ceilingLightHex: 0xfef3c7,
+    ceilingLightOpacity: 0.78,
+    backdropStops: ['#14100c', '#261d14', '#4d3719', '#241c14'],
+    backdropGlowLeft: 'rgba(251, 191, 36, 0.18)',
+    backdropGlowRight: 'rgba(249, 115, 22, 0.16)',
+    backdropRibs: 'rgba(253, 230, 138, 0.08)',
+    backdropHorizonLine: 'rgba(251, 191, 36, 0.28)',
+    portalHex: 0xfbbf24,
+    portalHaloHex: 0xfef08a,
+    envBgHex: 0x2d2317,
+    envOverhead: [2.0, 1.75, 1.3],
+    envFront: [1.55, 1.4, 1.15],
+    envLeft: [0.45, 1.35, 1.9],
+    envRight: [2.2, 1.35, 0.45],
+    envBounceHex: 0x4a3c2a,
+    envIntensity: 0.64,
+    hemiSkyHex: 0xfef3c7,
+    hemiGroundHex: 0x443527,
+    hemiIntensity: 1.15,
+    keyHex: 0xfffbeb,
+    keyIntensity: 1.55,
+    rimHex: 0xfde68a,
+    rimIntensity: 1.25,
+  },
+};
+
 export class CombatArena {
   public readonly root = new THREE.Group();
   private readonly vrOnlyGroup = new THREE.Group();
@@ -17,17 +175,37 @@ export class CombatArena {
   private readonly scene: THREE.Scene;
   private readonly renderer: THREE.WebGLRenderer;
 
-  private readonly vrBackground = new THREE.Color(0x131d31);
-  private readonly vrFog = new THREE.FogExp2(0x131d31, 0.024);
+  private readonly vrBackground = new THREE.Color(ARENA_THEMES.midnight.bgHex);
+  private readonly vrFog = new THREE.FogExp2(
+    ARENA_THEMES.midnight.bgHex,
+    ARENA_THEMES.midnight.fogDensity
+  );
+
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private floorTex: THREE.CanvasTexture | null = null;
+  private backdropTex: THREE.CanvasTexture | null = null;
+
+  private hemiLight!: THREE.HemisphereLight;
+  private keyLight!: THREE.DirectionalLight;
+  private rimLight!: THREE.DirectionalLight;
+  private overheadSpotLeft!: THREE.PointLight;
+  private overheadSpotRight!: THREE.PointLight;
 
   private leftRailMat!: THREE.MeshStandardMaterial;
   private rightRailMat!: THREE.MeshStandardMaterial;
   private strikeArcMat!: THREE.MeshBasicMaterial;
   private beatRings: THREE.Mesh[] = [];
-  private overheadSpotLeft!: THREE.PointLight;
-  private overheadSpotRight!: THREE.PointLight;
+
+  private floorMat!: THREE.MeshStandardMaterial;
+  private stripMat!: THREE.MeshStandardMaterial;
+  private pillarMat!: THREE.MeshStandardMaterial;
+  private ceilingLightMat!: THREE.MeshBasicMaterial;
+  private backWallMat!: THREE.MeshBasicMaterial;
+  private portalMat!: THREE.MeshBasicMaterial;
+  private portalHaloMat!: THREE.MeshBasicMaterial;
 
   private mode: EnvironmentMode = 'vr';
+  private theme: ArenaTheme = 'midnight';
 
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     this.scene = scene;
@@ -37,7 +215,7 @@ export class CombatArena {
     this.root.add(this.sharedGuidesGroup);
     this.scene.add(this.root);
 
-    this.buildStudioEnvironment();
+    this.buildStudioEnvironment(ARENA_THEMES[this.theme]);
     this.buildLighting();
     this.buildSharedMixedRealityGuides();
     this.buildVrGymStudio();
@@ -49,9 +227,9 @@ export class CombatArena {
    * so metallic/leather surfaces (coach, gloves, arches) catch realistic reflections
    * in both Full VR and Quest 3 Mixed Reality Passthrough.
    */
-  private buildStudioEnvironment(): void {
+  private buildStudioEnvironment(cfg: ArenaThemeConfig): void {
     const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x22304a);
+    envScene.background = new THREE.Color(cfg.envBgHex);
 
     const tempGeos: THREE.BufferGeometry[] = [];
     const tempMats: THREE.Material[] = [];
@@ -74,18 +252,18 @@ export class CombatArena {
       tempMats.push(mat);
     };
 
-    // Overhead cool-neutral softbox
-    addPanel(14, 14, [0, 6, 0], [Math.PI / 2, 0, 0], [1.7, 1.9, 2.3]);
+    // Overhead studio softbox
+    addPanel(14, 14, [0, 6, 0], [Math.PI / 2, 0, 0], cfg.envOverhead);
     // Front-upper fill softbox for coach & incoming pads
-    addPanel(10, 6, [0, 3.2, 6.5], [0, Math.PI, 0], [1.4, 1.45, 1.45]);
-    // Left cyan rim panel
-    addPanel(12, 5, [-7, 2.5, -1], [0, Math.PI / 2, 0], [0.35, 1.35, 2.1]);
-    // Right warm vermilion rim panel
-    addPanel(12, 5, [7, 2.5, -1], [0, -Math.PI / 2, 0], [2.1, 0.95, 0.35]);
+    addPanel(10, 6, [0, 3.2, 6.5], [0, Math.PI, 0], cfg.envFront);
+    // Left cool rim panel
+    addPanel(12, 5, [-7, 2.5, -1], [0, Math.PI / 2, 0], cfg.envLeft);
+    // Right warm rim panel
+    addPanel(12, 5, [7, 2.5, -1], [0, -Math.PI / 2, 0], cfg.envRight);
 
-    // Lifted slate bounce floor
+    // Bounce floor
     const bounceGeo = new THREE.PlaneGeometry(18, 18);
-    const bounceMat = new THREE.MeshBasicMaterial({ color: 0x3b4d6b, side: THREE.DoubleSide });
+    const bounceMat = new THREE.MeshBasicMaterial({ color: cfg.envBounceHex, side: THREE.DoubleSide });
     const bounceFloor = new THREE.Mesh(bounceGeo, bounceMat);
     bounceFloor.position.set(0, -1, 0);
     bounceFloor.rotation.x = -Math.PI / 2;
@@ -94,27 +272,33 @@ export class CombatArena {
     tempMats.push(bounceMat);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const envRT = pmrem.fromScene(envScene, 0.04);
-    this.scene.environment = envRT.texture;
-    this.scene.environmentIntensity = 0.62;
+    const nextRT = pmrem.fromScene(envScene, 0.04);
     pmrem.dispose();
+
+    const prevRT = this.envRenderTarget;
+    this.envRenderTarget = nextRT;
+    this.scene.environment = nextRT.texture;
+    this.scene.environmentIntensity = cfg.envIntensity;
+    if (prevRT) prevRT.dispose();
 
     for (const g of tempGeos) g.dispose();
     for (const m of tempMats) m.dispose();
   }
 
   private buildLighting(): void {
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x3b4c68, 1.15);
-    hemi.position.set(0, 6, 0);
-    this.root.add(hemi);
+    const cfg = ARENA_THEMES[this.theme];
 
-    const keyDir = new THREE.DirectionalLight(0xfffaf0, 1.5);
-    keyDir.position.set(1.6, 5.2, 3.2);
-    this.root.add(keyDir);
+    this.hemiLight = new THREE.HemisphereLight(cfg.hemiSkyHex, cfg.hemiGroundHex, cfg.hemiIntensity);
+    this.hemiLight.position.set(0, 6, 0);
+    this.root.add(this.hemiLight);
 
-    const rimDir = new THREE.DirectionalLight(0x7dd3fc, 1.15);
-    rimDir.position.set(-1.2, 4.4, -6.5);
-    this.root.add(rimDir);
+    this.keyLight = new THREE.DirectionalLight(cfg.keyHex, cfg.keyIntensity);
+    this.keyLight.position.set(1.6, 5.2, 3.2);
+    this.root.add(this.keyLight);
+
+    this.rimLight = new THREE.DirectionalLight(cfg.rimHex, cfg.rimIntensity);
+    this.rimLight.position.set(-1.2, 4.4, -6.5);
+    this.root.add(this.rimLight);
 
     this.overheadSpotLeft = new THREE.PointLight(LEFT_COLOR, 6.0, 18, 1.4);
     this.overheadSpotLeft.position.set(-2.4, 3.5, -3.2);
@@ -246,21 +430,18 @@ export class CombatArena {
     }
   }
 
-  /**
-   * Builds the enclosing Championship Combat Gym (hidden automatically in Quest 3 Mixed Reality).
-   */
-  private createFloorGridTexture(): THREE.CanvasTexture {
+  private createFloorGridTexture(cfg: ArenaThemeConfig): THREE.CanvasTexture {
     const size = 512;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#182438';
+    ctx.fillStyle = cfg.floorTile;
     ctx.fillRect(0, 0, size, size);
 
     // Subtle micro-grid lines
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.strokeStyle = cfg.floorGrid;
     ctx.lineWidth = 2;
     const subStep = size / 8;
     for (let i = 1; i < 8; i++) {
@@ -276,7 +457,7 @@ export class CombatArena {
     }
 
     // Crisp outer tile seam border
-    ctx.strokeStyle = '#263856';
+    ctx.strokeStyle = cfg.floorSeam;
     ctx.lineWidth = 6;
     ctx.strokeRect(0, 0, size, size);
 
@@ -289,50 +470,82 @@ export class CombatArena {
     return tex;
   }
 
-  private createArenaBackdropTexture(): THREE.CanvasTexture {
+  private createArenaBackdropTexture(cfg: ArenaThemeConfig): THREE.CanvasTexture {
     const size = 512;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
+    // Equirectangular sphere mapping: 0.0 = zenith, 0.50 = horizon, 1.0 = nadir
     const vGrad = ctx.createLinearGradient(0, 0, 0, size);
-    vGrad.addColorStop(0.0, '#0f172a');
-    vGrad.addColorStop(0.42, '#1a2944');
-    vGrad.addColorStop(0.68, '#2a4168');
-    vGrad.addColorStop(1.0, '#1c2b45');
+    vGrad.addColorStop(0.0, cfg.backdropStops[0]);
+    vGrad.addColorStop(0.32, cfg.backdropStops[1]);
+    vGrad.addColorStop(0.5, cfg.backdropStops[2]);
+    vGrad.addColorStop(0.65, cfg.backdropStops[3]);
+    vGrad.addColorStop(1.0, cfg.backdropStops[3]);
     ctx.fillStyle = vGrad;
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle radial cyan & warm amber stage glow near the horizon band
-    const cyanGlow = ctx.createRadialGradient(size * 0.25, size * 0.66, 8, size * 0.25, size * 0.66, 170);
-    cyanGlow.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
-    cyanGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    ctx.fillStyle = cyanGlow;
+    // Subtle radial left/right stage or sunlight glow near the horizon band
+    const leftGlow = ctx.createRadialGradient(
+      size * 0.25,
+      size * 0.5,
+      8,
+      size * 0.25,
+      size * 0.5,
+      175
+    );
+    leftGlow.addColorStop(0, cfg.backdropGlowLeft);
+    leftGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = leftGlow;
     ctx.fillRect(0, 0, size, size);
 
-    const warmGlow = ctx.createRadialGradient(size * 0.75, size * 0.66, 8, size * 0.75, size * 0.66, 170);
-    warmGlow.addColorStop(0, 'rgba(249, 115, 22, 0.12)');
-    warmGlow.addColorStop(1, 'rgba(249, 115, 22, 0)');
-    ctx.fillStyle = warmGlow;
+    const rightGlow = ctx.createRadialGradient(
+      size * 0.75,
+      size * 0.5,
+      8,
+      size * 0.75,
+      size * 0.5,
+      175
+    );
+    rightGlow.addColorStop(0, cfg.backdropGlowRight);
+    rightGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = rightGlow;
     ctx.fillRect(0, 0, size, size);
 
-    // Faint vertical architectural panel rib lines
-    ctx.strokeStyle = 'rgba(148, 197, 255, 0.08)';
-    ctx.lineWidth = 2;
-    for (let x = 0; x < size; x += 32) {
+    if (cfg.rooftopSkyline) {
+      // Soft atmospheric city-skyline silhouette along the sunlit horizon band
+      ctx.fillStyle = 'rgba(51, 65, 85, 0.22)';
+      const horizonY = size * 0.53;
+      const heights = [20, 32, 16, 44, 26, 36, 18, 48, 28, 22, 38, 18, 34, 24, 42, 20];
+      const w = size / heights.length;
+      for (let i = 0; i < heights.length; i++) {
+        const h = heights[i];
+        ctx.fillRect(i * w + 1, horizonY - h, w - 2, h + 18);
+      }
+      ctx.fillStyle = 'rgba(254, 243, 199, 0.26)';
       ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, size);
-      ctx.stroke();
+      ctx.arc(size * 0.52, size * 0.42, 54, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Faint vertical architectural panel rib lines
+      ctx.strokeStyle = cfg.backdropRibs;
+      ctx.lineWidth = 2;
+      for (let x = 0; x < size; x += 32) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, size);
+        ctx.stroke();
+      }
     }
 
     // Subtle horizontal horizon accent line
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.22)';
+    ctx.strokeStyle = cfg.backdropHorizonLine;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(0, size * 0.68);
-    ctx.lineTo(size, size * 0.68);
+    ctx.moveTo(0, size * 0.52);
+    ctx.lineTo(size, size * 0.52);
     ctx.stroke();
 
     const tex = new THREE.CanvasTexture(canvas);
@@ -340,43 +553,49 @@ export class CombatArena {
     return tex;
   }
 
+  /**
+   * Builds the enclosing Championship Combat Gym (hidden automatically in Quest 3 Mixed Reality).
+   */
   private buildVrGymStudio(): void {
+    const cfg = ARENA_THEMES[this.theme];
+
     // Procedural tiled athletic court floor
     const floorGeo = new THREE.CircleGeometry(18, 64);
     floorGeo.rotateX(-Math.PI / 2);
-    const floorMat = new THREE.MeshStandardMaterial({
+    this.floorTex = this.createFloorGridTexture(cfg);
+    this.floorMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: this.createFloorGridTexture(),
-      roughness: 0.64,
-      metalness: 0.16,
+      map: this.floorTex,
+      roughness: cfg.floorRoughness,
+      metalness: cfg.floorMetalness,
     });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
+    const floor = new THREE.Mesh(floorGeo, this.floorMat);
     floor.position.y = 0;
     this.vrOnlyGroup.add(floor);
 
     // Lifted center combat runway strip
     const stripGeo = new THREE.PlaneGeometry(1.42, 15.5);
     stripGeo.rotateX(-Math.PI / 2);
-    const stripMat = new THREE.MeshStandardMaterial({
-      color: 0x1e2c44,
-      roughness: 0.56,
-      metalness: 0.22,
+    this.stripMat = new THREE.MeshStandardMaterial({
+      color: cfg.runwayHex,
+      roughness: cfg.runwayRoughness,
+      metalness: cfg.runwayMetalness,
     });
-    const strip = new THREE.Mesh(stripGeo, stripMat);
+    const strip = new THREE.Mesh(stripGeo, this.stripMat);
     strip.position.set(0, 0.001, -6.5);
     this.vrOnlyGroup.add(strip);
 
     // Brushed steel architectural arches & beat light portals down the runway
-    const pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x425470,
-      roughness: 0.36,
-      metalness: 0.52,
+    this.pillarMat = new THREE.MeshStandardMaterial({
+      color: cfg.pillarHex,
+      roughness: cfg.pillarRoughness,
+      metalness: cfg.pillarMetalness,
     });
     const ceilingLightGeo = new THREE.BoxGeometry(4.4, 0.05, 0.1);
-    const ceilingLightMat = new THREE.MeshBasicMaterial({
-      color: 0xdbeafe,
+    this.ceilingLightMat = new THREE.MeshBasicMaterial({
+      color: cfg.ceilingLightHex,
       transparent: true,
-      opacity: 0.72,
+      opacity: cfg.ceilingLightOpacity,
     });
 
     this.beatRings = [];
@@ -388,20 +607,20 @@ export class CombatArena {
 
       // Left & right angled structural columns
       const colGeo = new THREE.BoxGeometry(0.24, 4.2, 0.28);
-      const leftCol = new THREE.Mesh(colGeo, pillarMat);
+      const leftCol = new THREE.Mesh(colGeo, this.pillarMat);
       leftCol.position.set(-2.65, 2.1, 0);
       leftCol.rotation.z = -0.08;
 
-      const rightCol = new THREE.Mesh(colGeo, pillarMat);
+      const rightCol = new THREE.Mesh(colGeo, this.pillarMat);
       rightCol.position.set(2.65, 2.1, 0);
       rightCol.rotation.z = 0.08;
 
       // Overhead truss beam & soft luminous ceiling light bar
       const beamGeo = new THREE.BoxGeometry(5.6, 0.22, 0.28);
-      const beam = new THREE.Mesh(beamGeo, pillarMat);
+      const beam = new THREE.Mesh(beamGeo, this.pillarMat);
       beam.position.set(0, 4.15, 0);
 
-      const ceilingFixture = new THREE.Mesh(ceilingLightGeo, ceilingLightMat);
+      const ceilingFixture = new THREE.Mesh(ceilingLightGeo, this.ceilingLightMat);
       ceilingFixture.position.set(0, 4.01, 0);
 
       // Luminous light bars embedded inside columns
@@ -429,37 +648,96 @@ export class CombatArena {
       this.vrOnlyGroup.add(archGroup);
     }
 
-    // Luminous gradient studio backdrop cylinder at Z = -15.6m
-    const backWallGeo = new THREE.CylinderGeometry(16.5, 16.5, 10, 48, 1, true);
-    const backWallMat = new THREE.MeshBasicMaterial({
-      map: this.createArenaBackdropTexture(),
+    // Seamless 360° sky dome sphere backdrop (no open top seam in desktop or Quest 3 VR)
+    const backWallGeo = new THREE.SphereGeometry(18.5, 48, 24);
+    this.backdropTex = this.createArenaBackdropTexture(cfg);
+    this.backWallMat = new THREE.MeshBasicMaterial({
+      map: this.backdropTex,
       side: THREE.BackSide,
       fog: true,
     });
-    const backWall = new THREE.Mesh(backWallGeo, backWallMat);
-    backWall.position.set(0, 4.6, -3);
+    const backWall = new THREE.Mesh(backWallGeo, this.backWallMat);
+    backWall.position.set(0, 1.2, -2);
     this.vrOnlyGroup.add(backWall);
 
     // Horizon spawn portal ring + outer halo at Z = SPAWN_Z (-13.5m)
     const portalGeo = new THREE.TorusGeometry(1.35, 0.025, 12, 48);
-    const portalMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+    this.portalMat = new THREE.MeshBasicMaterial({
+      color: cfg.portalHex,
       transparent: true,
       opacity: 0.55,
     });
-    const portalMesh = new THREE.Mesh(portalGeo, portalMat);
+    const portalMesh = new THREE.Mesh(portalGeo, this.portalMat);
     portalMesh.position.set(0, 1.38, SPAWN_Z);
     this.vrOnlyGroup.add(portalMesh);
 
     const portalHaloGeo = new THREE.TorusGeometry(1.48, 0.012, 8, 48);
-    const portalHaloMat = new THREE.MeshBasicMaterial({
-      color: 0x7dd3fc,
+    this.portalHaloMat = new THREE.MeshBasicMaterial({
+      color: cfg.portalHaloHex,
       transparent: true,
       opacity: 0.28,
     });
-    const portalHalo = new THREE.Mesh(portalHaloGeo, portalHaloMat);
+    const portalHalo = new THREE.Mesh(portalHaloGeo, this.portalHaloMat);
     portalHalo.position.set(0, 1.38, SPAWN_Z);
     this.vrOnlyGroup.add(portalHalo);
+  }
+
+  public setTheme(theme: ArenaTheme): void {
+    if (this.theme === theme) return;
+    this.theme = theme;
+    const cfg = ARENA_THEMES[theme];
+
+    this.buildStudioEnvironment(cfg);
+
+    this.hemiLight.color.setHex(cfg.hemiSkyHex);
+    this.hemiLight.groundColor.setHex(cfg.hemiGroundHex);
+    this.hemiLight.intensity = cfg.hemiIntensity;
+    this.keyLight.color.setHex(cfg.keyHex);
+    this.keyLight.intensity = cfg.keyIntensity;
+    this.rimLight.color.setHex(cfg.rimHex);
+    this.rimLight.intensity = cfg.rimIntensity;
+
+    this.vrBackground.setHex(cfg.bgHex);
+    this.vrFog.color.setHex(cfg.bgHex);
+    this.vrFog.density = cfg.fogDensity;
+
+    const prevFloorTex = this.floorTex;
+    this.floorTex = this.createFloorGridTexture(cfg);
+    this.floorMat.map = this.floorTex;
+    this.floorMat.roughness = cfg.floorRoughness;
+    this.floorMat.metalness = cfg.floorMetalness;
+    this.floorMat.needsUpdate = true;
+    if (prevFloorTex) prevFloorTex.dispose();
+
+    this.stripMat.color.setHex(cfg.runwayHex);
+    this.stripMat.roughness = cfg.runwayRoughness;
+    this.stripMat.metalness = cfg.runwayMetalness;
+
+    this.pillarMat.color.setHex(cfg.pillarHex);
+    this.pillarMat.roughness = cfg.pillarRoughness;
+    this.pillarMat.metalness = cfg.pillarMetalness;
+
+    this.ceilingLightMat.color.setHex(cfg.ceilingLightHex);
+    this.ceilingLightMat.opacity = cfg.ceilingLightOpacity;
+
+    const prevBackdropTex = this.backdropTex;
+    this.backdropTex = this.createArenaBackdropTexture(cfg);
+    this.backWallMat.map = this.backdropTex;
+    this.backWallMat.needsUpdate = true;
+    if (prevBackdropTex) prevBackdropTex.dispose();
+
+    this.portalMat.color.setHex(cfg.portalHex);
+    this.portalHaloMat.color.setHex(cfg.portalHaloHex);
+
+    if (this.mode === 'vr') {
+      this.scene.background = this.vrBackground;
+      this.scene.fog = this.vrFog;
+      this.renderer.setClearColor(this.vrBackground, 1);
+    }
+  }
+
+  public getTheme(): ArenaTheme {
+    return this.theme;
   }
 
   public setEnvironmentMode(mode: EnvironmentMode): void {
@@ -473,7 +751,7 @@ export class CombatArena {
       this.vrOnlyGroup.visible = true;
       this.scene.background = this.vrBackground;
       this.scene.fog = this.vrFog;
-      this.renderer.setClearColor(0x131d31, 1);
+      this.renderer.setClearColor(this.vrBackground, 1);
     }
   }
 

@@ -28,6 +28,7 @@ import {
 import { SpatialHud } from './spatialHud';
 import { TargetAndObstacleManager } from './targets';
 import type {
+  ArenaTheme,
   EnvironmentMode,
   GamePhase,
   HandSide,
@@ -147,6 +148,9 @@ class PulseBoxXrApp {
   private readonly optAssistSlips = document.getElementById('opt-assist-slips') as HTMLButtonElement;
   private readonly optAssistBody = document.getElementById('opt-assist-body') as HTMLButtonElement;
   private readonly optSitFit = document.getElementById('opt-sit-fit') as HTMLButtonElement;
+  private readonly optThemeMidnight = document.getElementById('opt-theme-midnight') as HTMLButtonElement;
+  private readonly optThemeRooftop = document.getElementById('opt-theme-rooftop') as HTMLButtonElement;
+  private readonly optThemeChampionship = document.getElementById('opt-theme-championship') as HTMLButtonElement;
 
   private readonly elLobbyStreakBadge = document.getElementById('lobby-streak-badge')!;
   private readonly elLobbyCalendarRow = document.getElementById('lobby-calendar-row')!;
@@ -193,11 +197,14 @@ class PulseBoxXrApp {
     container.appendChild(this.renderer.domElement);
 
     this.arena = new CombatArena(this.scene, this.renderer);
+    this.arena.setTheme(this.workoutOptions.arenaTheme);
     this.rig = new QuestBoxingRig(this.scene, this.renderer, this.camera);
     this.joycon = new JoyConManager();
     this.targetManager = new TargetAndObstacleManager(this.scene);
     this.audio = new WorkoutAudioEngine();
     this.coachAvatar = new BoxingCoachAvatar(this.scene);
+    this.activeSouthpaw = this.workoutOptions.stanceMode === 'southpaw';
+    this.coachAvatar.setStance(this.activeSouthpaw);
     this.coachVoice = new CoachVoice(this.workoutOptions.voiceCoach);
     this.spatialHud = new SpatialHud(this.scene);
 
@@ -723,11 +730,23 @@ class PulseBoxXrApp {
     const setStanceMode = (mode: StanceMode) => {
       this.workoutOptions.stanceMode = mode;
       saveWorkoutOptions(this.workoutOptions);
+      this.activeSouthpaw = mode === 'southpaw';
+      this.coachAvatar.setStance(this.activeSouthpaw);
       this.refreshWorkoutOptionsUi();
     };
     this.optStanceOrthodox.addEventListener('click', () => setStanceMode('orthodox'));
     this.optStanceSouthpaw.addEventListener('click', () => setStanceMode('southpaw'));
     this.optStanceAuto.addEventListener('click', () => setStanceMode('auto-switch'));
+
+    const setArenaTheme = (theme: ArenaTheme) => {
+      this.workoutOptions.arenaTheme = theme;
+      saveWorkoutOptions(this.workoutOptions);
+      this.arena.setTheme(theme);
+      this.refreshWorkoutOptionsUi();
+    };
+    this.optThemeMidnight.addEventListener('click', () => setArenaTheme('midnight'));
+    this.optThemeRooftop.addEventListener('click', () => setArenaTheme('rooftop'));
+    this.optThemeChampionship.addEventListener('click', () => setArenaTheme('championship'));
 
     this.optAssistSquats.addEventListener('click', () => {
       this.workoutOptions.allowSquats = !this.workoutOptions.allowSquats;
@@ -862,6 +881,10 @@ class PulseBoxXrApp {
     this.optAssistSquats.disabled = o.sitFitMode;
     this.optAssistSlips.disabled = o.sitFitMode;
     this.optSitFit.classList.toggle('active-sit', o.sitFitMode);
+
+    this.optThemeMidnight.classList.toggle('active', o.arenaTheme === 'midnight');
+    this.optThemeRooftop.classList.toggle('active', o.arenaTheme === 'rooftop');
+    this.optThemeChampionship.classList.toggle('active', o.arenaTheme === 'championship');
   }
 
   private renderProgressUi(): void {
@@ -938,6 +961,7 @@ class PulseBoxXrApp {
     this.btnStopRound.classList.remove('hidden');
 
     this.coachAvatar.setPlacement('side', this.rig.head.calibratedHeight);
+    this.coachAvatar.setStance(this.activeSouthpaw);
     this.coachAvatar.setHighlightColor(0x38bdf8);
     this.coachAvatar.playDemo('idle');
 
@@ -949,6 +973,7 @@ class PulseBoxXrApp {
     this.phase = 'summary';
     this.targetManager.clearAll();
     this.rig.setAutoDodge(false, 0);
+    this.coachAvatar.triggerCelebration('victory');
     this.audio.playRingBell(3);
     this.coachVoice.speak('Round complete! Great work!', true);
 
@@ -993,6 +1018,8 @@ class PulseBoxXrApp {
     this.elCenterCallout.classList.add('hidden');
     this.elLobby.classList.remove('hidden');
     this.coachAvatar.setPlacement('side', this.rig.head.calibratedHeight);
+    this.activeSouthpaw = this.workoutOptions.stanceMode === 'southpaw';
+    this.coachAvatar.setStance(this.activeSouthpaw);
     this.coachAvatar.setHighlightColor(0x38bdf8);
     this.coachAvatar.playDemo('idle');
   }
@@ -1024,6 +1051,7 @@ class PulseBoxXrApp {
     this.elDesktopBar.classList.toggle('hidden', this.rig.isInXr());
 
     this.coachAvatar.setPlacement('center', this.rig.head.calibratedHeight);
+    this.coachAvatar.setStance(this.activeSouthpaw);
     this.enterCoachStep(0);
   }
 
@@ -1178,6 +1206,9 @@ class PulseBoxXrApp {
     this.coachAvatar.setHighlightColor(
       grade === 'S' ? 0xeab308 : grade === 'A' ? 0x34d399 : 0x38bdf8
     );
+    if (grade === 'S') {
+      this.coachAvatar.triggerCelebration('streak');
+    }
 
     const speechPraise =
       grade === 'S'
@@ -1193,7 +1224,7 @@ class PulseBoxXrApp {
     this.elCoachingHud.classList.add('hidden');
     this.elDesktopBar.classList.add('hidden');
     this.coachAvatar.setHighlightColor(0x34d399);
-    this.coachAvatar.playDemo('idle');
+    this.coachAvatar.triggerCelebration('victory');
     this.audio.playRingBell(2);
 
     const scoreMap: Record<CoachGrade, number> = { S: 4, A: 3, B: 2, C: 1 };
@@ -1255,7 +1286,11 @@ class PulseBoxXrApp {
 
     if (res.judgment !== 'WEAK') {
       this.incrementCombo();
-      if (this.stats.combo === 10 || this.stats.combo === 20 || this.stats.combo === 30) {
+      const c = this.stats.combo;
+      if (c === 10 || c === 20 || c === 30 || c === 36 || (c >= 40 && c % 20 === 0)) {
+        this.coachAvatar.triggerCelebration('streak');
+      }
+      if (c === 10 || c === 20 || c === 30) {
         this.speakFeedback('Nice streak!', 4500);
       }
     }
@@ -1455,6 +1490,7 @@ class PulseBoxXrApp {
       this.stats.elapsedSeconds >= this.nextStanceSwitchSec
     ) {
       this.activeSouthpaw = !this.activeSouthpaw;
+      this.coachAvatar.setStance(this.activeSouthpaw);
       const nextLabel = this.activeSouthpaw ? 'SOUTHPAW' : 'ORTHODOX';
       this.stats.currentCallout = `SWITCH STANCE · ${nextLabel}`;
       this.showTransientCallout(`SWITCH STANCE · ${nextLabel}`, 2.1);
