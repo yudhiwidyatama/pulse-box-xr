@@ -312,7 +312,7 @@ export class TargetAndObstacleManager {
     // High-contrast strike face decal (bullseye + directional glyph)
     const faceTex = this.getTargetFaceTexture(hand, punchType, power);
     const faceGeo = new THREE.CircleGeometry(padRadius * 0.94, 28);
-    const faceMat = new THREE.MeshBasicMaterial({ map: faceTex });
+    const faceMat = new THREE.MeshBasicMaterial({ map: faceTex, toneMapped: false });
     const faceMesh = new THREE.Mesh(faceGeo, faceMat);
     faceMesh.position.z = 0.036;
     padPivot.add(faceMesh);

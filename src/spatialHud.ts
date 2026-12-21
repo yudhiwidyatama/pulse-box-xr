@@ -42,6 +42,7 @@ export class SpatialHud {
     const boardMat = new THREE.MeshBasicMaterial({
       map: this.texture,
       transparent: true,
+      toneMapped: false,
     });
     this.boardMesh = new THREE.Mesh(boardGeo, boardMat);
     // Slight downward tilt toward standing boxer
@@ -94,7 +95,7 @@ export class SpatialHud {
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
       const geo = new THREE.PlaneGeometry(0.4, 0.12);
-      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(def.x, -0.47, 0.08);
       this.actionGroup.add(mesh);

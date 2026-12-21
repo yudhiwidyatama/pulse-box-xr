@@ -261,13 +261,15 @@ export class QuestBoxingRig {
     const model = new THREE.Group();
 
     const leatherMat = new THREE.MeshStandardMaterial({
-      color: 0x181c24,
-      roughness: 0.36,
-      metalness: 0.18,
+      color: 0x283447,
+      roughness: 0.34,
+      metalness: 0.22,
     });
 
     const accentLeatherMat = new THREE.MeshStandardMaterial({
       color: accentHex,
+      emissive: accentHex,
+      emissiveIntensity: 0.16,
       roughness: 0.32,
       metalness: 0.22,
     });

@@ -17,8 +17,8 @@ export class CombatArena {
   private readonly scene: THREE.Scene;
   private readonly renderer: THREE.WebGLRenderer;
 
-  private readonly vrBackground = new THREE.Color(0x0a0d12);
-  private readonly vrFog = new THREE.FogExp2(0x0a0d12, 0.044);
+  private readonly vrBackground = new THREE.Color(0x131d31);
+  private readonly vrFog = new THREE.FogExp2(0x131d31, 0.024);
 
   private leftRailMat!: THREE.MeshStandardMaterial;
   private rightRailMat!: THREE.MeshStandardMaterial;
@@ -37,27 +37,91 @@ export class CombatArena {
     this.root.add(this.sharedGuidesGroup);
     this.scene.add(this.root);
 
+    this.buildStudioEnvironment();
     this.buildLighting();
     this.buildSharedMixedRealityGuides();
     this.buildVrGymStudio();
     this.setEnvironmentMode('vr');
   }
 
+  /**
+   * Bakes a lightweight procedural studio softbox environment map via PMREMGenerator
+   * so metallic/leather surfaces (coach, gloves, arches) catch realistic reflections
+   * in both Full VR and Quest 3 Mixed Reality Passthrough.
+   */
+  private buildStudioEnvironment(): void {
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0x22304a);
+
+    const tempGeos: THREE.BufferGeometry[] = [];
+    const tempMats: THREE.Material[] = [];
+
+    const addPanel = (
+      width: number,
+      height: number,
+      pos: [number, number, number],
+      rot: [number, number, number],
+      rgb: [number, number, number]
+    ) => {
+      const geo = new THREE.PlaneGeometry(width, height);
+      const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+      mat.color.setRGB(rgb[0], rgb[1], rgb[2]);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      mesh.rotation.set(rot[0], rot[1], rot[2]);
+      envScene.add(mesh);
+      tempGeos.push(geo);
+      tempMats.push(mat);
+    };
+
+    // Overhead cool-neutral softbox
+    addPanel(14, 14, [0, 6, 0], [Math.PI / 2, 0, 0], [1.7, 1.9, 2.3]);
+    // Front-upper fill softbox for coach & incoming pads
+    addPanel(10, 6, [0, 3.2, 6.5], [0, Math.PI, 0], [1.4, 1.45, 1.45]);
+    // Left cyan rim panel
+    addPanel(12, 5, [-7, 2.5, -1], [0, Math.PI / 2, 0], [0.35, 1.35, 2.1]);
+    // Right warm vermilion rim panel
+    addPanel(12, 5, [7, 2.5, -1], [0, -Math.PI / 2, 0], [2.1, 0.95, 0.35]);
+
+    // Lifted slate bounce floor
+    const bounceGeo = new THREE.PlaneGeometry(18, 18);
+    const bounceMat = new THREE.MeshBasicMaterial({ color: 0x3b4d6b, side: THREE.DoubleSide });
+    const bounceFloor = new THREE.Mesh(bounceGeo, bounceMat);
+    bounceFloor.position.set(0, -1, 0);
+    bounceFloor.rotation.x = -Math.PI / 2;
+    envScene.add(bounceFloor);
+    tempGeos.push(bounceGeo);
+    tempMats.push(bounceMat);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envRT = pmrem.fromScene(envScene, 0.04);
+    this.scene.environment = envRT.texture;
+    this.scene.environmentIntensity = 0.62;
+    pmrem.dispose();
+
+    for (const g of tempGeos) g.dispose();
+    for (const m of tempMats) m.dispose();
+  }
+
   private buildLighting(): void {
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e2430, 1.15);
+    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x3b4c68, 1.15);
     hemi.position.set(0, 6, 0);
     this.root.add(hemi);
 
-    const keyDir = new THREE.DirectionalLight(0xfff7ed, 1.6);
-    keyDir.position.set(1.5, 5.5, 2.5);
+    const keyDir = new THREE.DirectionalLight(0xfffaf0, 1.5);
+    keyDir.position.set(1.6, 5.2, 3.2);
     this.root.add(keyDir);
 
-    this.overheadSpotLeft = new THREE.PointLight(LEFT_COLOR, 3.2, 14, 1.5);
-    this.overheadSpotLeft.position.set(-2.4, 3.4, -3.5);
+    const rimDir = new THREE.DirectionalLight(0x7dd3fc, 1.15);
+    rimDir.position.set(-1.2, 4.4, -6.5);
+    this.root.add(rimDir);
+
+    this.overheadSpotLeft = new THREE.PointLight(LEFT_COLOR, 6.0, 18, 1.4);
+    this.overheadSpotLeft.position.set(-2.4, 3.5, -3.2);
     this.root.add(this.overheadSpotLeft);
 
-    this.overheadSpotRight = new THREE.PointLight(RIGHT_COLOR, 3.2, 14, 1.5);
-    this.overheadSpotRight.position.set(2.4, 3.4, -3.5);
+    this.overheadSpotRight = new THREE.PointLight(RIGHT_COLOR, 6.0, 18, 1.4);
+    this.overheadSpotRight.position.set(2.4, 3.5, -3.2);
     this.root.add(this.overheadSpotRight);
   }
 
@@ -185,36 +249,134 @@ export class CombatArena {
   /**
    * Builds the enclosing Championship Combat Gym (hidden automatically in Quest 3 Mixed Reality).
    */
+  private createFloorGridTexture(): THREE.CanvasTexture {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#182438';
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle micro-grid lines
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.lineWidth = 2;
+    const subStep = size / 8;
+    for (let i = 1; i < 8; i++) {
+      const p = i * subStep;
+      ctx.beginPath();
+      ctx.moveTo(p, 0);
+      ctx.lineTo(p, size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, p);
+      ctx.lineTo(size, p);
+      ctx.stroke();
+    }
+
+    // Crisp outer tile seam border
+    ctx.strokeStyle = '#263856';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(0, 0, size, size);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(16, 16);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  private createArenaBackdropTexture(): THREE.CanvasTexture {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    const vGrad = ctx.createLinearGradient(0, 0, 0, size);
+    vGrad.addColorStop(0.0, '#0f172a');
+    vGrad.addColorStop(0.42, '#1a2944');
+    vGrad.addColorStop(0.68, '#2a4168');
+    vGrad.addColorStop(1.0, '#1c2b45');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle radial cyan & warm amber stage glow near the horizon band
+    const cyanGlow = ctx.createRadialGradient(size * 0.25, size * 0.66, 8, size * 0.25, size * 0.66, 170);
+    cyanGlow.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+    cyanGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = cyanGlow;
+    ctx.fillRect(0, 0, size, size);
+
+    const warmGlow = ctx.createRadialGradient(size * 0.75, size * 0.66, 8, size * 0.75, size * 0.66, 170);
+    warmGlow.addColorStop(0, 'rgba(249, 115, 22, 0.12)');
+    warmGlow.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = warmGlow;
+    ctx.fillRect(0, 0, size, size);
+
+    // Faint vertical architectural panel rib lines
+    ctx.strokeStyle = 'rgba(148, 197, 255, 0.08)';
+    ctx.lineWidth = 2;
+    for (let x = 0; x < size; x += 32) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, size);
+      ctx.stroke();
+    }
+
+    // Subtle horizontal horizon accent line
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, size * 0.68);
+    ctx.lineTo(size, size * 0.68);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   private buildVrGymStudio(): void {
-    // Architectural matte carbon floor
+    // Procedural tiled athletic court floor
     const floorGeo = new THREE.CircleGeometry(18, 64);
     floorGeo.rotateX(-Math.PI / 2);
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x11151d,
-      roughness: 0.62,
-      metalness: 0.22,
+      color: 0xffffff,
+      map: this.createFloorGridTexture(),
+      roughness: 0.64,
+      metalness: 0.16,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.position.y = 0;
     this.vrOnlyGroup.add(floor);
 
-    // Recessed center combat runway strip
+    // Lifted center combat runway strip
     const stripGeo = new THREE.PlaneGeometry(1.42, 15.5);
     stripGeo.rotateX(-Math.PI / 2);
     const stripMat = new THREE.MeshStandardMaterial({
-      color: 0x171d28,
-      roughness: 0.42,
-      metalness: 0.35,
+      color: 0x1e2c44,
+      roughness: 0.56,
+      metalness: 0.22,
     });
     const strip = new THREE.Mesh(stripGeo, stripMat);
     strip.position.set(0, 0.001, -6.5);
     this.vrOnlyGroup.add(strip);
 
-    // Architectural steel arches & beat light portals down the runway
+    // Brushed steel architectural arches & beat light portals down the runway
     const pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x1e2533,
-      roughness: 0.48,
-      metalness: 0.65,
+      color: 0x425470,
+      roughness: 0.36,
+      metalness: 0.52,
+    });
+    const ceilingLightGeo = new THREE.BoxGeometry(4.4, 0.05, 0.1);
+    const ceilingLightMat = new THREE.MeshBasicMaterial({
+      color: 0xdbeafe,
+      transparent: true,
+      opacity: 0.72,
     });
 
     this.beatRings = [];
@@ -234,10 +396,13 @@ export class CombatArena {
       rightCol.position.set(2.65, 2.1, 0);
       rightCol.rotation.z = 0.08;
 
-      // Overhead truss beam
+      // Overhead truss beam & soft luminous ceiling light bar
       const beamGeo = new THREE.BoxGeometry(5.6, 0.22, 0.28);
       const beam = new THREE.Mesh(beamGeo, pillarMat);
       beam.position.set(0, 4.15, 0);
+
+      const ceilingFixture = new THREE.Mesh(ceilingLightGeo, ceilingLightMat);
+      ceilingFixture.position.set(0, 4.01, 0);
 
       // Luminous light bars embedded inside columns
       const barGeo = new THREE.BoxGeometry(0.04, 3.3, 0.05);
@@ -260,32 +425,41 @@ export class CombatArena {
       rightBar.rotation.z = 0.08;
 
       this.beatRings.push(leftBar, rightBar);
-      archGroup.add(leftCol, rightCol, beam, leftBar, rightBar);
+      archGroup.add(leftCol, rightCol, beam, ceilingFixture, leftBar, rightBar);
       this.vrOnlyGroup.add(archGroup);
     }
 
-    // Distant target portal backdrop at Z = -15.6m
-    const backWallGeo = new THREE.CylinderGeometry(16, 16, 9, 48, 1, true);
-    const backWallMat = new THREE.MeshStandardMaterial({
-      color: 0x0c1017,
-      roughness: 0.85,
-      metalness: 0.15,
+    // Luminous gradient studio backdrop cylinder at Z = -15.6m
+    const backWallGeo = new THREE.CylinderGeometry(16.5, 16.5, 10, 48, 1, true);
+    const backWallMat = new THREE.MeshBasicMaterial({
+      map: this.createArenaBackdropTexture(),
       side: THREE.BackSide,
+      fog: true,
     });
     const backWall = new THREE.Mesh(backWallGeo, backWallMat);
-    backWall.position.set(0, 4.2, -3);
+    backWall.position.set(0, 4.6, -3);
     this.vrOnlyGroup.add(backWall);
 
-    // Horizon spawn portal ring at Z = SPAWN_Z (-13.5m)
+    // Horizon spawn portal ring + outer halo at Z = SPAWN_Z (-13.5m)
     const portalGeo = new THREE.TorusGeometry(1.35, 0.025, 12, 48);
     const portalMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.35,
+      opacity: 0.55,
     });
     const portalMesh = new THREE.Mesh(portalGeo, portalMat);
     portalMesh.position.set(0, 1.38, SPAWN_Z);
     this.vrOnlyGroup.add(portalMesh);
+
+    const portalHaloGeo = new THREE.TorusGeometry(1.48, 0.012, 8, 48);
+    const portalHaloMat = new THREE.MeshBasicMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.28,
+    });
+    const portalHalo = new THREE.Mesh(portalHaloGeo, portalHaloMat);
+    portalHalo.position.set(0, 1.38, SPAWN_Z);
+    this.vrOnlyGroup.add(portalHalo);
   }
 
   public setEnvironmentMode(mode: EnvironmentMode): void {
@@ -299,7 +473,7 @@ export class CombatArena {
       this.vrOnlyGroup.visible = true;
       this.scene.background = this.vrBackground;
       this.scene.fog = this.vrFog;
-      this.renderer.setClearColor(0x0a0d12, 1);
+      this.renderer.setClearColor(0x131d31, 1);
     }
   }
 
@@ -318,8 +492,8 @@ export class CombatArena {
     this.rightRailMat.emissiveIntensity = 0.65 + pulse * 0.8 + multBoost;
     this.strikeArcMat.opacity = 0.55 + pulse * 0.38;
 
-    this.overheadSpotLeft.intensity = 2.6 + pulse * 1.8 + multBoost * 2.0;
-    this.overheadSpotRight.intensity = 2.6 + pulse * 1.8 + multBoost * 2.0;
+    this.overheadSpotLeft.intensity = 5.2 + pulse * 3.4 + multBoost * 3.2;
+    this.overheadSpotRight.intensity = 5.2 + pulse * 3.4 + multBoost * 3.2;
 
     for (let i = 0; i < this.beatRings.length; i++) {
       const mat = this.beatRings[i].material as THREE.MeshBasicMaterial;
