@@ -4,6 +4,11 @@ Beat-synced WebXR & PC motion boxing exercise game engineered for **Meta Quest 3
 
 **Live WebXR & Joy-Con App (HTTPS):** https://yudhiwidyatama.github.io/pulse-box-xr/
 
+## Documentation
+
+- [Current Requirements](docs/REQUIREMENTS.md) — Supported platforms, input modes, Fitness Boxing features, Coach Drill, and scoring rules.
+- [Source Code Overview](docs/ARCHITECTURE.md) — Module map, architecture diagram, and build/deployment pipeline.
+
 ## Features
 
 - **Meta Quest 3 Mixed Reality (`immersive-ar`) & Full VR (`immersive-vr`)**:

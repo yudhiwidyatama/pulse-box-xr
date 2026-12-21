@@ -1,0 +1,90 @@
+# Pulse Box XR — Current Requirements
+
+This document captures the current functional and technical requirements for **Pulse Box XR**, a beat-synced boxing exercise web application for **Meta Quest 3** and **PC browsers** (with Nintendo Switch Joy-Con or keyboard/mouse).
+
+---
+
+## 1. Target Platforms & Input Modes
+
+| Mode | Runtime / API | Primary Controls |
+| --- | --- | --- |
+| **Meta Quest 3 Mixed Reality** | WebXR `immersive-ar` (`local-floor`, `bounded-floor`, optional `hand-tracking`) | Touch Plus controllers (with hand-tracking fallback), head tracking for squats/slips, `Y`/`B` height calibration |
+| **Meta Quest 3 Full VR** | WebXR `immersive-vr` | Same as MR inside a 3D combat studio arena |
+| **PC Switch Joy-Con (Motion)** | WebHID (`60Hz` 6-axis IMU + HD Rumble) in Chrome/Edge/Brave/Opera | Air punches (Jab/Cross, Hook, Uppercut), dual-hand squat dip, analog stick / `ZL`/`ZR`/`L`/`R`, `+`/`-` calibration |
+| **PC Switch Joy-Con (Fallback)** | HTML5 Gamepad API (Firefox/Safari/Steam Input/BetterJoy) | Buttons, triggers, and analog stick motions |
+| **PC Desktop / Touch** | Keyboard, Mouse, On-Screen Action Bar, AI Auto-Coach | `F`/`J` straights, `D`/`K` hooks, `C`/`M` uppercuts, `Space`/`S`/`↓` squat, `Q`/`E` slip, `R` calibrate |
+
+### XR Menu Pointer Requirement
+- During active boxing (`countdown`, `playing`), XR controllers render as **3D boxing gloves**.
+- During non-boxing XR states (`lobby`, `summary`, `paused`), gloves automatically hide and controllers switch to **4.5 m laser pointers** with emitter tips, hit-clamped beams, glowing reticle dots, and hover highlights on the 3D spatial HUD buttons (`START / REPLAY`, `NEXT WORKOUT`, `MR / VR ARENA`, `CALIBRATE HEIGHT`).
+
+---
+
+## 2. Core Rhythm Boxing Gameplay
+
+### Strike Types & Target Pads
+- **Hand Color Coding:** Left = Sky Cyan (`#0ea5e9`), Right = Solar Vermilion (`#f97316`), Power Finishers = Gold.
+- **Punch Types:**
+  - `straight` (Jab / Cross) — forward velocity check.
+  - `hook` — lateral inward arc check.
+  - `uppercut` — upward scoop check.
+- **4-Lane, 2-Tier Spatial Grid:**
+  - Lanes: Outer Left (`-0.46 m`), Inner Left (`-0.17 m`), Inner Right (`+0.17 m`), Outer Right (`+0.46 m`).
+  - Tiers: `head` (`H - 0.17 m`) and `body` (`H - 0.44 m`) relative to calibrated standing height `H`.
+- **Collision & Scoring:**
+  - Swept segment-to-sphere collision using a 45 ms rolling velocity buffer to prevent fast punches from tunneling between frames.
+  - Judgments: `PERFECT`, `GREAT`, `GOOD`, `WEAK`, `BAD_ANGLE`, `WRONG_HAND`, `MISS`.
+  - Combo streak multipliers: `1x`, `2x` (8+), `4x` (20+), `8x` (36+).
+
+### Head-Tracked Defensive Barriers
+- **Duck (`↓`):** Triggered when head drops ≥ `0.23 m` below calibrated height `H`.
+- **Slip Left (`←`) / Slip Right (`→`):** Triggered when head shifts ≥ `0.16 m` laterally from calibrated center.
+- Barriers turn emerald green in real time when cleared and flash red on collision with haptic feedback.
+
+### Workout Routines & Choreography
+- **Timed Routines:**
+  - *Bodycombat HIIT* — 126 BPM, 95s, Moderate
+  - *Fundamentals 101* — 114 BPM, 75s, Warmup
+  - *Championship Burn* — 136 BPM, 110s, High HIIT
+- **Endless Mode:**
+  - *Endless Pad Coach* — 128 BPM, adaptive phrase generation that ramps intensity at streak ≥ 14.
+- **Duration Fill Rule:** Timed routines automatically loop their combo library phrases until ~6 beats before `durationSeconds` so targets continue arriving through the end of the round.
+
+---
+
+## 3. Fitness Boxing Features
+
+1. **Stance Flip (`Orthodox` / `Southpaw` / `Auto-Flip`):**
+   - Mirrors target hands, lanes (`3 - lane`), slip wall directions, and callout text (`LEFT` ↔ `RIGHT`).
+   - `Auto-Flip` switches stance mid-round (at 50% duration for timed rounds, or every 45 s in Endless) with an audio/voice cue.
+2. **Action Assist & Sit Fit Mode:**
+   - Independent toggles for **Squats**, **Slips**, and **Body** shots (disabled body shots promote targets to `head` height).
+   - **Sit Fit** preset disables squats and slips for seated or low-impact workouts.
+3. **Spoken Coach Feedback (Web Speech API):**
+   - Unlocked on user launch click (`Voice: On/Off` toggle in topbar; also follows `Sound: On/Muted`).
+   - **Workout Mode:** Speaks short, throttled live feedback and wall cues rather than lagging combo names — e.g. `"Duck!"`, `"Slip left!"`, `"Watch the wall!"`, `"Hit harder!"`, `"Wrong hand!"`, `"Hook wider!"`, `"Hands up!"`, `"Nice streak!"`, plus countdown, stance switch, 10-second warning, and round completion.
+4. **Daily Streak Calendar & Missions (`localStorage`):**
+   - Tracks 7-day workout stamps, consecutive day streak, lifetime totals (rounds, punches, squats, kcal), and 3 daily missions (*Land 120 punches*, *Clear 8 dodges*, *Burn 15 kcal*).
+   - Displayed in both the Lobby and Post-Workout Summary modal, plus active stance/streak in the XR 3D Spatial HUD header.
+
+---
+
+## 4. Stylised 3D Coach & Graded Coaching Mode
+
+- **Stylised 3D Coach Avatar:**
+  - Articulated procedural 3D trainer with mirror-coded gloves (viewer-left Cyan, viewer-right Orange) and beat-synced idle bounce.
+  - **During Rhythm Workouts:** Positioned to the right of the runway (`x = 1.42 m`, `z = -2.85 m`) so oncoming pads remain unobstructed while mirroring each spawned punch/dodge.
+- **Self-Paced Coaching Drill (`Coach Drill →`):**
+  - Coach glides to center ring (`x = 0`, `z = -2.18 m`) and steps through up to 8 progressive moves (Jab, Cross, Left/Right Hook, Left/Right Uppercut, Squat Duck, Slip), respecting Southpaw mirroring and Action Assist / Sit Fit settings.
+  - **3-Step Loop per Move:**
+    1. `WATCH COACH`: Slow, exaggerated 3D demonstration with spoken form cue.
+    2. `YOUR TURN`: Waits indefinitely for the player to perform the move (tracks peak 120 ms swing velocity for punches or head clearance for dodges).
+    3. `GRADE`: Grades form and speed as **S / A / B** (or prompts retry on wrong hand) with a specific coaching tip, followed by a full drill evaluation summary.
+
+---
+
+## 5. Non-Functional & Deployment Requirements
+
+- **Zero External Media Assets:** All music grooves, focus-mitt punch SFX, ring bells, and voice cues are synthesized in-browser via WebAudio and Web Speech API.
+- **Responsive Desktop & XR UI:** Topbar fits on a single line at `1280×712`; lobby uses a compact 2×2 routine grid with `localStorage` persistence for options and progress.
+- **HTTPS Hosting:** WebXR and WebHID require a secure context (`https://` or `localhost`). Deployed automatically to GitHub Pages on push to `main`.
