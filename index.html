@@ -62,6 +62,14 @@
 
         <div class="hud-actions">
           <button
+            id="btn-stats-modal"
+            type="button"
+            class="ctrl-btn"
+            title="View daily workout statistics &amp; progress charts"
+          >
+            Stats
+          </button>
+          <button
             id="btn-joycon-modal"
             type="button"
             class="ctrl-btn"
@@ -163,7 +171,10 @@
 
           <div class="streak-strip" aria-label="Daily Streak and Missions">
             <div class="streak-left">
-              <span id="lobby-streak-badge" class="streak-badge">0D STREAK</span>
+              <div class="streak-badge-group">
+                <span id="lobby-streak-badge" class="streak-badge">0D STREAK</span>
+                <button id="btn-lobby-stats" type="button" class="stats-inline-chip" title="Open daily workout statistics chart">Stats →</button>
+              </div>
               <div id="lobby-calendar-row" class="stamp-row"></div>
             </div>
             <div id="lobby-missions-row" class="missions-row"></div>
@@ -385,7 +396,10 @@
 
           <div class="summary-progress-box">
             <div class="streak-left">
-              <span id="sum-streak-badge" class="streak-badge">1D STREAK</span>
+              <div class="streak-badge-group">
+                <span id="sum-streak-badge" class="streak-badge">1D STREAK</span>
+                <button id="btn-sum-stats" type="button" class="stats-inline-chip">Daily Chart →</button>
+              </div>
               <div id="sum-calendar-row" class="stamp-row"></div>
             </div>
             <div id="sum-missions-row" class="missions-row"></div>
@@ -400,6 +414,79 @@
               Change Routine
             </button>
           </div>
+        </div>
+      </section>
+
+      <!-- Training Statistics & Daily Bar/Line Chart Modal -->
+      <section
+        id="stats-modal"
+        class="summary-modal hidden"
+        data-ui-interactive="true"
+        aria-labelledby="stats-modal-title"
+      >
+        <div class="stats-card">
+          <div class="stats-header-row">
+            <div>
+              <p class="eyebrow">ATHLETE TELEMETRY · DAILY PERFORMANCE</p>
+              <h2 id="stats-modal-title">Training Statistics</h2>
+            </div>
+
+            <div class="stats-controls-bar">
+              <div class="stats-seg" role="group" aria-label="Date range">
+                <button id="stats-range-7" type="button" class="stats-seg-btn active">7D</button>
+                <button id="stats-range-14" type="button" class="stats-seg-btn">14D</button>
+                <button id="stats-range-30" type="button" class="stats-seg-btn">30D</button>
+              </div>
+              <div class="stats-seg" role="group" aria-label="Chart type">
+                <button id="stats-mode-bar" type="button" class="stats-seg-btn active">Bar</button>
+                <button id="stats-mode-line" type="button" class="stats-seg-btn">Line</button>
+              </div>
+              <button id="btn-close-stats" type="button" class="ctrl-btn">Close</button>
+            </div>
+          </div>
+
+          <div class="stats-kpi-grid" role="tablist" aria-label="Metric selector">
+            <button id="stats-kpi-kcal" type="button" class="stats-kpi-card active" data-metric="kcal" role="tab" aria-selected="true">
+              <span class="kpi-label">CALORIES</span>
+              <strong id="stats-kpi-kcal-val" class="kpi-val">0.0 kcal</strong>
+              <span id="stats-kpi-kcal-sub" class="kpi-sub">0.0 / active day</span>
+            </button>
+            <button id="stats-kpi-punches" type="button" class="stats-kpi-card" data-metric="punches" role="tab" aria-selected="false">
+              <span class="kpi-label">PUNCHES</span>
+              <strong id="stats-kpi-punches-val" class="kpi-val">0</strong>
+              <span id="stats-kpi-punches-sub" class="kpi-sub">0 / active day</span>
+            </button>
+            <button id="stats-kpi-speed" type="button" class="stats-kpi-card" data-metric="avgSpeedMps" role="tab" aria-selected="false">
+              <span class="kpi-label">AVG PUNCH SPEED</span>
+              <strong id="stats-kpi-speed-val" class="kpi-val">0.0 m/s</strong>
+              <span id="stats-kpi-speed-sub" class="kpi-sub">Peak 0.0 m/s</span>
+            </button>
+            <button id="stats-kpi-minutes" type="button" class="stats-kpi-card" data-metric="minutes" role="tab" aria-selected="false">
+              <span class="kpi-label">EXERCISE TIME</span>
+              <strong id="stats-kpi-minutes-val" class="kpi-val">0.0 min</strong>
+              <span id="stats-kpi-minutes-sub" class="kpi-sub">0 rounds</span>
+            </button>
+          </div>
+
+          <div class="stats-chart-stage">
+            <div class="stats-chart-head">
+              <h3 id="stats-chart-heading">Daily Calories</h3>
+              <span id="stats-chart-sub" class="stats-chart-sub">Last 7 days · Bar chart</span>
+            </div>
+            <div id="stats-chart-host" class="stats-chart-host"></div>
+          </div>
+
+          <div class="stats-day-detail">
+            <span id="stats-day-title" class="stats-day-title">TODAY</span>
+            <div class="stats-day-pills">
+              <span id="stats-day-kcal" class="day-pill pill-kcal">0.0 kcal</span>
+              <span id="stats-day-punches" class="day-pill pill-punches">0 hits</span>
+              <span id="stats-day-speed" class="day-pill pill-speed">0.0 m/s avg</span>
+              <span id="stats-day-minutes" class="day-pill pill-min">0.0 min</span>
+            </div>
+          </div>
+
+          <p id="stats-lifetime-bar" class="stats-lifetime-bar"></p>
         </div>
       </section>
 

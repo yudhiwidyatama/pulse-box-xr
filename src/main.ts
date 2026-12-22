@@ -14,18 +14,25 @@ import { CoachVoice } from './coachVoice';
 import { JoyConManager } from './joycon';
 import type { JoyConPunchEvent, JoyConSensitivity } from './joycon';
 import {
+  buildDailySeries,
   getProgressSnapshot,
   loadWorkoutOptions,
   recordCompletedWorkout,
   saveWorkoutOptions,
 } from './progress';
-import type { ProgressSnapshot } from './progress';
+import type {
+  ProgressSnapshot,
+  StatsChartMode,
+  StatsMetricKey,
+  StatsRangeDays,
+} from './progress';
 import {
   generateEndlessPhrase,
   transformStepForWorkout,
   WORKOUT_ROUTINES,
 } from './routines';
 import { SpatialHud } from './spatialHud';
+import { METRIC_META, renderDailyStatsChart } from './statsChart';
 import { TargetAndObstacleManager } from './targets';
 import type {
   ArenaTheme,
@@ -132,6 +139,7 @@ class PulseBoxXrApp {
   private readonly elKcal = document.getElementById('hud-kcal')!;
   private readonly elSpeed = document.getElementById('hud-speed')!;
 
+  private readonly btnStatsModal = document.getElementById('btn-stats-modal') as HTMLButtonElement;
   private readonly btnJoyConModal = document.getElementById('btn-joycon-modal') as HTMLButtonElement;
   private readonly btnToggleEnv = document.getElementById('btn-toggle-env') as HTMLButtonElement;
   private readonly btnAutoCoach = document.getElementById('btn-auto-coach') as HTMLButtonElement;
@@ -139,6 +147,38 @@ class PulseBoxXrApp {
   private readonly btnVoice = document.getElementById('btn-voice') as HTMLButtonElement;
   private readonly btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
   private readonly btnStopRound = document.getElementById('btn-stop-round') as HTMLButtonElement;
+
+  // Daily Stats Modal state & elements
+  private statsMetric: StatsMetricKey = 'kcal';
+  private statsRange: StatsRangeDays = 7;
+  private statsChartMode: StatsChartMode = 'bar';
+  private statsSelectedDate: string | null = null;
+
+  private readonly elStatsModal = document.getElementById('stats-modal')!;
+  private readonly elStatsChartHost = document.getElementById('stats-chart-host')!;
+  private readonly elStatsChartHeading = document.getElementById('stats-chart-heading')!;
+  private readonly elStatsChartSub = document.getElementById('stats-chart-sub')!;
+  private readonly elStatsDayTitle = document.getElementById('stats-day-title')!;
+  private readonly elStatsDayKcal = document.getElementById('stats-day-kcal')!;
+  private readonly elStatsDayPunches = document.getElementById('stats-day-punches')!;
+  private readonly elStatsDaySpeed = document.getElementById('stats-day-speed')!;
+  private readonly elStatsDayMinutes = document.getElementById('stats-day-minutes')!;
+  private readonly elStatsLifetimeBar = document.getElementById('stats-lifetime-bar')!;
+  private readonly statsRangeButtons: Record<StatsRangeDays, HTMLButtonElement> = {
+    7: document.getElementById('stats-range-7') as HTMLButtonElement,
+    14: document.getElementById('stats-range-14') as HTMLButtonElement,
+    30: document.getElementById('stats-range-30') as HTMLButtonElement,
+  };
+  private readonly statsModeButtons: Record<StatsChartMode, HTMLButtonElement> = {
+    bar: document.getElementById('stats-mode-bar') as HTMLButtonElement,
+    line: document.getElementById('stats-mode-line') as HTMLButtonElement,
+  };
+  private readonly statsKpiButtons: Record<StatsMetricKey, HTMLButtonElement> = {
+    kcal: document.getElementById('stats-kpi-kcal') as HTMLButtonElement,
+    punches: document.getElementById('stats-kpi-punches') as HTMLButtonElement,
+    avgSpeedMps: document.getElementById('stats-kpi-speed') as HTMLButtonElement,
+    minutes: document.getElementById('stats-kpi-minutes') as HTMLButtonElement,
+  };
 
   // Fitness Boxing Options & Progress Elements
   private readonly optStanceOrthodox = document.getElementById('opt-stance-orthodox') as HTMLButtonElement;
@@ -585,6 +625,45 @@ class PulseBoxXrApp {
     document.getElementById('btn-done-joycon')!.addEventListener('click', () => {
       this.elJoyConModal.classList.add('hidden');
     });
+
+    // Daily Training Statistics Modal Controls
+    this.btnStatsModal.addEventListener('click', () => this.openStatsModal());
+    document.getElementById('btn-lobby-stats')!.addEventListener('click', () => this.openStatsModal());
+    document.getElementById('btn-sum-stats')!.addEventListener('click', () => this.openStatsModal());
+    document.getElementById('btn-close-stats')!.addEventListener('click', () => {
+      this.elStatsModal.classList.add('hidden');
+    });
+    this.elStatsModal.addEventListener('click', (e) => {
+      if (e.target === this.elStatsModal) {
+        this.elStatsModal.classList.add('hidden');
+      }
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !this.elStatsModal.classList.contains('hidden')) {
+        this.elStatsModal.classList.add('hidden');
+      }
+    });
+
+    ([7, 14, 30] as const).forEach((days) => {
+      this.statsRangeButtons[days].addEventListener('click', () => {
+        this.statsRange = days;
+        this.renderStatsModal();
+      });
+    });
+
+    (['bar', 'line'] as const).forEach((mode) => {
+      this.statsModeButtons[mode].addEventListener('click', () => {
+        this.statsChartMode = mode;
+        this.renderStatsModal();
+      });
+    });
+
+    (['kcal', 'punches', 'avgSpeedMps', 'minutes'] as const).forEach((metric) => {
+      this.statsKpiButtons[metric].addEventListener('click', () => {
+        this.statsMetric = metric;
+        this.renderStatsModal();
+      });
+    });
     document.getElementById('btn-start-joycon')!.addEventListener('click', () => {
       this.audio.ensureInitialized();
       this.coachVoice.unlock();
@@ -911,7 +990,132 @@ class PulseBoxXrApp {
     this.elLobbyMissionsRow.innerHTML = missionsHtml;
     this.elSumMissionsRow.innerHTML = missionsHtml;
 
-    this.elSumLifetimeNote.textContent = `LIFETIME: ${snap.lifetime.workouts} rounds · ${snap.lifetime.punches.toLocaleString()} punches · ${snap.lifetime.squats} squats · ${snap.lifetime.kcal.toFixed(1)} kcal`;
+    const lt = snap.lifetime;
+    const ltMin = (lt.totalSeconds / 60).toFixed(1);
+    const ltAvgSpeed =
+      lt.speedPunchCount > 0 ? (lt.speedSumMps / lt.speedPunchCount).toFixed(1) : '0.0';
+    const ltRoundsLabel = `${lt.workouts} ${lt.workouts === 1 ? 'round' : 'rounds'}`;
+    this.elSumLifetimeNote.textContent = `LIFETIME: ${ltRoundsLabel} · ${ltMin} min · ${lt.punches.toLocaleString()} punches · ${ltAvgSpeed} m/s avg · ${lt.kcal.toFixed(1)} kcal`;
+  }
+
+  private openStatsModal(): void {
+    this.progressSnapshot = getProgressSnapshot();
+    this.elJoyConModal.classList.add('hidden');
+    const series = buildDailySeries(this.progressSnapshot.dailyHistory, this.statsRange);
+    let defaultDate = series[series.length - 1]?.date ?? null;
+    for (let i = series.length - 1; i >= 0; i--) {
+      if (series[i].workouts > 0 || series[i].punches > 0 || series[i].kcal > 0) {
+        defaultDate = series[i].date;
+        break;
+      }
+    }
+    this.statsSelectedDate = defaultDate;
+    this.renderStatsModal();
+    this.elStatsModal.classList.remove('hidden');
+  }
+
+  private renderStatsModal(): void {
+    const series = buildDailySeries(this.progressSnapshot.dailyHistory, this.statsRange);
+
+    // Sync active segmented toggle buttons
+    ([7, 14, 30] as const).forEach((d) => {
+      this.statsRangeButtons[d].classList.toggle('active', this.statsRange === d);
+    });
+    (['bar', 'line'] as const).forEach((m) => {
+      this.statsModeButtons[m].classList.toggle('active', this.statsChartMode === m);
+    });
+    (['kcal', 'punches', 'avgSpeedMps', 'minutes'] as const).forEach((metric) => {
+      const btn = this.statsKpiButtons[metric];
+      const active = this.statsMetric === metric;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    // Period aggregate KPIs
+    const totalKcal = series.reduce((a, p) => a + p.kcal, 0);
+    const totalPunches = series.reduce((a, p) => a + p.punches, 0);
+    const totalMinutes = series.reduce((a, p) => a + p.minutes, 0);
+    const totalWorkouts = series.reduce((a, p) => a + p.workouts, 0);
+    const speedSum = series.reduce((a, p) => a + p.speedSumMps, 0);
+    const speedCount = series.reduce((a, p) => a + p.speedPunchCount, 0);
+    const avgSpeed = speedCount > 0 ? speedSum / speedCount : 0;
+    const peakSpeed = series.reduce((a, p) => Math.max(a, p.peakSpeedMps), 0);
+    const activeDays = series.filter((p) => p.workouts > 0 || p.punches > 0 || p.kcal > 0).length;
+    const denom = Math.max(1, activeDays);
+
+    document.getElementById('stats-kpi-kcal-val')!.textContent = `${totalKcal.toFixed(1)} kcal`;
+    document.getElementById('stats-kpi-kcal-sub')!.textContent =
+      activeDays > 0 ? `${(totalKcal / denom).toFixed(1)} / active day` : '0 active days';
+
+    document.getElementById('stats-kpi-punches-val')!.textContent = totalPunches.toLocaleString();
+    document.getElementById('stats-kpi-punches-sub')!.textContent =
+      activeDays > 0 ? `${Math.round(totalPunches / denom)} / active day` : '0 active days';
+
+    document.getElementById('stats-kpi-speed-val')!.textContent = `${avgSpeed.toFixed(1)} m/s`;
+    document.getElementById('stats-kpi-speed-sub')!.textContent = `Peak ${peakSpeed.toFixed(1)} m/s`;
+
+    document.getElementById('stats-kpi-minutes-val')!.textContent = `${totalMinutes.toFixed(1)} min`;
+    document.getElementById('stats-kpi-minutes-sub')!.textContent =
+      `${totalWorkouts} ${totalWorkouts === 1 ? 'round' : 'rounds'}`;
+
+    // Keep selected date valid inside current range
+    const validSelected = series.find((p) => p.date === this.statsSelectedDate);
+    if (!validSelected) {
+      let fallback = series[series.length - 1] ?? null;
+      for (let i = series.length - 1; i >= 0; i--) {
+        if (series[i].workouts > 0 || series[i].punches > 0 || series[i].kcal > 0) {
+          fallback = series[i];
+          break;
+        }
+      }
+      this.statsSelectedDate = fallback?.date ?? null;
+    }
+
+    const meta = METRIC_META[this.statsMetric];
+    this.elStatsChartHeading.textContent = `Daily ${meta.label}`;
+    this.elStatsChartSub.textContent = `Last ${this.statsRange} days · ${
+      this.statsChartMode === 'bar' ? 'Bar chart' : 'Smooth line chart'
+    } · ${meta.unit}`;
+
+    renderDailyStatsChart(this.elStatsChartHost, {
+      points: series,
+      metric: this.statsMetric,
+      mode: this.statsChartMode,
+      selectedDate: this.statsSelectedDate,
+      onSelectDate: (date) => {
+        this.statsSelectedDate = date;
+        this.renderStatsModal();
+      },
+    });
+
+    // Update Selected Day Detail Strip
+    const selectedPoint =
+      series.find((p) => p.date === this.statsSelectedDate) ?? series[series.length - 1];
+    if (selectedPoint) {
+      const roundTag =
+        selectedPoint.workouts > 0
+          ? ` (${selectedPoint.workouts} ${selectedPoint.workouts === 1 ? 'round' : 'rounds'})`
+          : ' (rest day)';
+      const todayTag = selectedPoint.isToday ? ' · TODAY' : '';
+      this.elStatsDayTitle.textContent =
+        `${selectedPoint.weekday.toUpperCase()}, ${selectedPoint.shortDate.toUpperCase()}${todayTag}${roundTag}`;
+      this.elStatsDayKcal.textContent = `${selectedPoint.kcal.toFixed(1)} kcal`;
+      this.elStatsDayPunches.textContent = `${selectedPoint.punches.toLocaleString()} hits`;
+      this.elStatsDaySpeed.textContent =
+        selectedPoint.speedPunchCount > 0
+          ? `${selectedPoint.avgSpeedMps.toFixed(1)} m/s avg · ${selectedPoint.peakSpeedMps.toFixed(1)} peak`
+          : '— m/s';
+      this.elStatsDayMinutes.textContent = `${selectedPoint.minutes.toFixed(1)} min`;
+    }
+
+    // Update Lifetime Achievement Footer
+    const lt = this.progressSnapshot.lifetime;
+    const ltMin = (lt.totalSeconds / 60).toFixed(1);
+    const ltAvgSpeed =
+      lt.speedPunchCount > 0 ? (lt.speedSumMps / lt.speedPunchCount).toFixed(1) : '0.0';
+    const ltRoundsLabel = `${lt.workouts} ${lt.workouts === 1 ? 'round' : 'rounds'}`;
+    this.elStatsLifetimeBar.textContent =
+      `LIFETIME: ${ltRoundsLabel} · ${ltMin} min · ${lt.punches.toLocaleString()} punches · ${ltAvgSpeed} m/s avg (${lt.peakSpeedMps.toFixed(1)} peak) · ${lt.kcal.toFixed(1)} kcal · ${this.progressSnapshot.streakDays}D streak`;
   }
 
   public startWorkout(): void {
@@ -954,10 +1158,12 @@ class PulseBoxXrApp {
     this.elLobby.classList.add('hidden');
     this.elSummaryModal.classList.add('hidden');
     this.elJoyConModal.classList.add('hidden');
+    this.elStatsModal.classList.add('hidden');
     this.elCoachingHud.classList.add('hidden');
     this.elCoachSummaryModal.classList.add('hidden');
     this.elLiveMetrics.classList.remove('hidden');
     this.elDesktopBar.classList.toggle('hidden', this.rig.isInXr());
+    this.btnStatsModal.classList.add('hidden');
     this.btnStopRound.classList.remove('hidden');
 
     this.coachAvatar.setPlacement('side', this.rig.head.calibratedHeight);
@@ -982,6 +1188,7 @@ class PulseBoxXrApp {
 
     this.elDesktopBar.classList.add('hidden');
     this.btnStopRound.classList.add('hidden');
+    this.btnStatsModal.classList.remove('hidden');
     this.elCenterCallout.classList.add('hidden');
 
     const acc =
@@ -1010,11 +1217,13 @@ class PulseBoxXrApp {
     this.targetManager.clearAll();
     this.coachVoice.cancel();
     this.elSummaryModal.classList.add('hidden');
+    this.elStatsModal.classList.add('hidden');
     this.elCoachingHud.classList.add('hidden');
     this.elCoachSummaryModal.classList.add('hidden');
     this.elLiveMetrics.classList.add('hidden');
     this.elDesktopBar.classList.add('hidden');
     this.btnStopRound.classList.add('hidden');
+    this.btnStatsModal.classList.remove('hidden');
     this.elCenterCallout.classList.add('hidden');
     this.elLobby.classList.remove('hidden');
     this.coachAvatar.setPlacement('side', this.rig.head.calibratedHeight);
@@ -1043,9 +1252,11 @@ class PulseBoxXrApp {
     this.elLobby.classList.add('hidden');
     this.elSummaryModal.classList.add('hidden');
     this.elJoyConModal.classList.add('hidden');
+    this.elStatsModal.classList.add('hidden');
     this.elCoachSummaryModal.classList.add('hidden');
     this.elLiveMetrics.classList.add('hidden');
     this.btnStopRound.classList.add('hidden');
+    this.btnStatsModal.classList.remove('hidden');
     this.elCenterCallout.classList.add('hidden');
     this.elCoachingHud.classList.remove('hidden');
     this.elDesktopBar.classList.toggle('hidden', this.rig.isInXr());

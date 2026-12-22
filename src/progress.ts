@@ -2,6 +2,11 @@ import type { SessionStats, WorkoutOptions } from './types';
 
 const PROGRESS_STORAGE_KEY = 'pulse-box-xr:progress:v1';
 const OPTIONS_STORAGE_KEY = 'pulse-box-xr:options:v1';
+const MAX_HISTORY_DAYS = 120;
+
+export type StatsMetricKey = 'kcal' | 'punches' | 'avgSpeedMps' | 'minutes';
+export type StatsRangeDays = 7 | 14 | 30;
+export type StatsChartMode = 'bar' | 'line';
 
 export interface DailyTotals {
   date: string; // YYYY-MM-DD local date
@@ -10,6 +15,10 @@ export interface DailyTotals {
   dodges: number;
   squats: number;
   kcal: number;
+  totalSeconds: number;
+  speedSumMps: number;
+  speedPunchCount: number;
+  peakSpeedMps: number;
 }
 
 export interface LifetimeTotals {
@@ -19,12 +28,31 @@ export interface LifetimeTotals {
   squats: number;
   kcal: number;
   totalSeconds: number;
+  speedSumMps: number;
+  speedPunchCount: number;
+  peakSpeedMps: number;
+}
+
+export interface DailyChartPoint {
+  date: string; // YYYY-MM-DD
+  shortDate: string; // e.g. "Dec 22"
+  weekday: string; // e.g. "Tue"
+  kcal: number;
+  punches: number;
+  avgSpeedMps: number;
+  peakSpeedMps: number;
+  minutes: number;
+  workouts: number;
+  speedSumMps: number;
+  speedPunchCount: number;
+  isToday: boolean;
 }
 
 export interface StoredProgress {
   stampedDates: string[];
   today: DailyTotals;
   lifetime: LifetimeTotals;
+  dailyHistory: Record<string, DailyTotals>;
 }
 
 export interface DayStamp {
@@ -48,6 +76,7 @@ export interface ProgressSnapshot {
   missions: DailyMission[];
   today: DailyTotals;
   lifetime: LifetimeTotals;
+  dailyHistory: Record<string, DailyTotals>;
 }
 
 export const DEFAULT_WORKOUT_OPTIONS: WorkoutOptions = {
@@ -60,6 +89,10 @@ export const DEFAULT_WORKOUT_OPTIONS: WorkoutOptions = {
   arenaTheme: 'midnight',
 };
 
+const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 function toLocalDateKey(date = new Date()): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -68,14 +101,56 @@ function toLocalDateKey(date = new Date()): string {
 }
 
 function emptyDaily(dateKey: string): DailyTotals {
-  return { date: dateKey, workouts: 0, punches: 0, dodges: 0, squats: 0, kcal: 0 };
+  return {
+    date: dateKey,
+    workouts: 0,
+    punches: 0,
+    dodges: 0,
+    squats: 0,
+    kcal: 0,
+    totalSeconds: 0,
+    speedSumMps: 0,
+    speedPunchCount: 0,
+    peakSpeedMps: 0,
+  };
+}
+
+function sanitizeDaily(dateKey: string, raw?: Partial<DailyTotals> | null): DailyTotals {
+  return {
+    date: dateKey,
+    workouts: Number(raw?.workouts) || 0,
+    punches: Number(raw?.punches) || 0,
+    dodges: Number(raw?.dodges) || 0,
+    squats: Number(raw?.squats) || 0,
+    kcal: Number(raw?.kcal) || 0,
+    totalSeconds: Number(raw?.totalSeconds) || 0,
+    speedSumMps: Number(raw?.speedSumMps) || 0,
+    speedPunchCount: Number(raw?.speedPunchCount) || 0,
+    peakSpeedMps: Number(raw?.peakSpeedMps) || 0,
+  };
+}
+
+function emptyLifetime(): LifetimeTotals {
+  return {
+    workouts: 0,
+    punches: 0,
+    dodges: 0,
+    squats: 0,
+    kcal: 0,
+    totalSeconds: 0,
+    speedSumMps: 0,
+    speedPunchCount: 0,
+    peakSpeedMps: 0,
+  };
 }
 
 function emptyProgress(): StoredProgress {
+  const todayKey = toLocalDateKey();
   return {
     stampedDates: [],
-    today: emptyDaily(toLocalDateKey()),
-    lifetime: { workouts: 0, punches: 0, dodges: 0, squats: 0, kcal: 0, totalSeconds: 0 },
+    today: emptyDaily(todayKey),
+    lifetime: emptyLifetime(),
+    dailyHistory: {},
   };
 }
 
@@ -118,19 +193,40 @@ function loadRawProgress(): StoredProgress {
     if (!raw) return emptyProgress();
     const parsed = JSON.parse(raw) as Partial<StoredProgress>;
     const todayKey = toLocalDateKey();
-    const today =
-      parsed.today && parsed.today.date === todayKey ? parsed.today : emptyDaily(todayKey);
+
+    const dailyHistory: Record<string, DailyTotals> = {};
+    if (parsed.dailyHistory && typeof parsed.dailyHistory === 'object') {
+      for (const [key, entry] of Object.entries(parsed.dailyHistory)) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(key) && entry && typeof entry === 'object') {
+          dailyHistory[key] = sanitizeDaily(key, entry);
+        }
+      }
+    }
+
+    // Backfill legacy `today` record if `dailyHistory` was absent or missing that date
+    if (parsed.today && typeof parsed.today.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.today.date)) {
+      const legacy = sanitizeDaily(parsed.today.date, parsed.today);
+      const lifetimeWorkouts = Number(parsed.lifetime?.workouts) || 0;
+      const lifetimeSeconds = Number(parsed.lifetime?.totalSeconds) || 0;
+      if (legacy.totalSeconds === 0 && lifetimeSeconds > 0 && legacy.workouts > 0 && legacy.workouts === lifetimeWorkouts) {
+        legacy.totalSeconds = lifetimeSeconds;
+      }
+      const hasActivity =
+        legacy.workouts > 0 || legacy.punches > 0 || legacy.kcal > 0 || legacy.dodges > 0;
+      if (hasActivity && !dailyHistory[parsed.today.date]) {
+        dailyHistory[parsed.today.date] = legacy;
+      }
+    }
+
+    const today = dailyHistory[todayKey]
+      ? { ...dailyHistory[todayKey] }
+      : parsed.today && parsed.today.date === todayKey
+        ? sanitizeDaily(todayKey, parsed.today)
+        : emptyDaily(todayKey);
 
     return {
       stampedDates: Array.isArray(parsed.stampedDates) ? parsed.stampedDates : [],
-      today: {
-        date: todayKey,
-        workouts: Number(today.workouts) || 0,
-        punches: Number(today.punches) || 0,
-        dodges: Number(today.dodges) || 0,
-        squats: Number(today.squats) || 0,
-        kcal: Number(today.kcal) || 0,
-      },
+      today,
       lifetime: {
         workouts: Number(parsed.lifetime?.workouts) || 0,
         punches: Number(parsed.lifetime?.punches) || 0,
@@ -138,7 +234,11 @@ function loadRawProgress(): StoredProgress {
         squats: Number(parsed.lifetime?.squats) || 0,
         kcal: Number(parsed.lifetime?.kcal) || 0,
         totalSeconds: Number(parsed.lifetime?.totalSeconds) || 0,
+        speedSumMps: Number(parsed.lifetime?.speedSumMps) || 0,
+        speedPunchCount: Number(parsed.lifetime?.speedPunchCount) || 0,
+        peakSpeedMps: Number(parsed.lifetime?.peakSpeedMps) || 0,
       },
+      dailyHistory,
     };
   } catch {
     return emptyProgress();
@@ -170,8 +270,6 @@ function computeStreak(stampedDates: string[]): number {
 
   return streak;
 }
-
-const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 function buildSnapshot(progress: StoredProgress): ProgressSnapshot {
   const stampedSet = new Set(progress.stampedDates);
@@ -220,7 +318,42 @@ function buildSnapshot(progress: StoredProgress): ProgressSnapshot {
     missions,
     today: progress.today,
     lifetime: progress.lifetime,
+    dailyHistory: progress.dailyHistory,
   };
+}
+
+export function buildDailySeries(
+  dailyHistory: Record<string, DailyTotals>,
+  days: StatsRangeDays
+): DailyChartPoint[] {
+  const todayKey = toLocalDateKey();
+  const series: DailyChartPoint[] = [];
+
+  for (let offset = days - 1; offset >= 0; offset--) {
+    const d = new Date();
+    d.setDate(d.getDate() - offset);
+    const key = toLocalDateKey(d);
+    const entry = dailyHistory[key] ?? emptyDaily(key);
+    const avgSpeedMps =
+      entry.speedPunchCount > 0 ? entry.speedSumMps / entry.speedPunchCount : 0;
+
+    series.push({
+      date: key,
+      shortDate: `${MONTH_NAMES[d.getMonth()]} ${d.getDate()}`,
+      weekday: WEEKDAY_NAMES[d.getDay()],
+      kcal: entry.kcal,
+      punches: entry.punches,
+      avgSpeedMps,
+      peakSpeedMps: entry.peakSpeedMps,
+      minutes: +(entry.totalSeconds / 60).toFixed(2),
+      workouts: entry.workouts,
+      speedSumMps: entry.speedSumMps,
+      speedPunchCount: entry.speedPunchCount,
+      isToday: key === todayKey,
+    });
+  }
+
+  return series;
 }
 
 export function getProgressSnapshot(): ProgressSnapshot {
@@ -232,28 +365,47 @@ export function recordCompletedWorkout(stats: SessionStats): ProgressSnapshot {
   const todayKey = toLocalDateKey();
 
   if (progress.today.date !== todayKey) {
-    progress.today = emptyDaily(todayKey);
+    progress.today = progress.dailyHistory[todayKey]
+      ? { ...progress.dailyHistory[todayKey] }
+      : emptyDaily(todayKey);
   }
 
   if (stats.targetsHit > 0 || stats.dodgesCleared > 0 || stats.elapsedSeconds >= 10) {
+    const elapsedSec = Math.max(1, Math.round(stats.elapsedSeconds));
+
     progress.today.workouts += 1;
     progress.today.punches += stats.targetsHit;
     progress.today.dodges += stats.dodgesCleared;
     progress.today.squats += stats.squatsCount;
     progress.today.kcal += stats.kcalBurned;
+    progress.today.totalSeconds += elapsedSec;
+    progress.today.speedSumMps += stats.speedSumMps;
+    progress.today.speedPunchCount += stats.targetsHit;
+    progress.today.peakSpeedMps = Math.max(progress.today.peakSpeedMps, stats.peakSpeedMps);
+
+    progress.dailyHistory[todayKey] = { ...progress.today };
+    const sortedKeys = Object.keys(progress.dailyHistory).sort();
+    if (sortedKeys.length > MAX_HISTORY_DAYS) {
+      const toDrop = sortedKeys.slice(0, sortedKeys.length - MAX_HISTORY_DAYS);
+      for (const oldKey of toDrop) {
+        delete progress.dailyHistory[oldKey];
+      }
+    }
 
     progress.lifetime.workouts += 1;
     progress.lifetime.punches += stats.targetsHit;
     progress.lifetime.dodges += stats.dodgesCleared;
     progress.lifetime.squats += stats.squatsCount;
     progress.lifetime.kcal += stats.kcalBurned;
-    progress.lifetime.totalSeconds += Math.round(stats.elapsedSeconds);
+    progress.lifetime.totalSeconds += elapsedSec;
+    progress.lifetime.speedSumMps += stats.speedSumMps;
+    progress.lifetime.speedPunchCount += stats.targetsHit;
+    progress.lifetime.peakSpeedMps = Math.max(progress.lifetime.peakSpeedMps, stats.peakSpeedMps);
 
     if (!progress.stampedDates.includes(todayKey)) {
       progress.stampedDates.push(todayKey);
-      // Keep recent 120 days to keep localStorage tiny
-      if (progress.stampedDates.length > 120) {
-        progress.stampedDates = progress.stampedDates.slice(-120);
+      if (progress.stampedDates.length > MAX_HISTORY_DAYS) {
+        progress.stampedDates = progress.stampedDates.slice(-MAX_HISTORY_DAYS);
       }
     }
 
