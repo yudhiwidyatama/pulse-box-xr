@@ -1,15 +1,23 @@
 import * as THREE from 'three';
 import type { EnvironmentMode, GamePhase, HeadPose, SessionStats } from './types';
 
+export type SpatialActionId =
+  | 'restart'
+  | 'next-routine'
+  | 'toggle-env'
+  | 'calibrate'
+  | 'resume'
+  | 'main-menu';
+
 interface SpatialButton {
-  id: 'restart' | 'next-routine' | 'toggle-env' | 'calibrate';
+  id: SpatialActionId;
   mesh: THREE.Mesh;
   material: THREE.MeshBasicMaterial;
   label: string;
 }
 
 export interface SpatialButtonHit {
-  id: SpatialButton['id'];
+  id: SpatialActionId;
   point: THREE.Vector3;
   distance: number;
 }
@@ -22,12 +30,14 @@ export class SpatialHud {
   private readonly texture: THREE.CanvasTexture;
   private readonly boardMesh: THREE.Mesh;
 
-  private readonly actionGroup = new THREE.Group();
-  private readonly spatialButtons: SpatialButton[] = [];
+  private readonly menuActionGroup = new THREE.Group();
+  private readonly pauseActionGroup = new THREE.Group();
+  private readonly menuButtons: SpatialButton[] = [];
+  private readonly pauseButtons: SpatialButton[] = [];
   private readonly raycaster = new THREE.Raycaster();
 
   private lastRedrawTime = 0;
-  public onSpatialAction?: (action: SpatialButton['id']) => void;
+  public onSpatialAction?: (action: SpatialActionId) => void;
 
   constructor(scene: THREE.Scene) {
     this.canvas = document.createElement('canvas');
@@ -50,29 +60,18 @@ export class SpatialHud {
     this.root.add(this.boardMesh);
 
     this.buildSpatialActionButtons();
-    this.root.add(this.actionGroup);
+    this.root.add(this.menuActionGroup, this.pauseActionGroup);
+    this.pauseActionGroup.visible = false;
     this.root.position.set(0, 2.22, -3.35);
 
     scene.add(this.root);
   }
 
-  /**
-   * Builds 3D clickable buttons suspended in front of the player between rounds in XR
-   * so Meta Quest 3 players never have to remove their headset to replay or toggle MR/VR.
-   */
-  private buildSpatialActionButtons(): void {
-    const defs: Array<{
-      id: SpatialButton['id'];
-      label: string;
-      x: number;
-      accent: string;
-    }> = [
-      { id: 'restart', label: 'START / REPLAY', x: -0.66, accent: '#0ea5e9' },
-      { id: 'next-routine', label: 'NEXT WORKOUT', x: -0.22, accent: '#f97316' },
-      { id: 'toggle-env', label: 'MR / VR ARENA', x: 0.22, accent: '#eab308' },
-      { id: 'calibrate', label: 'CALIBRATE HEIGHT', x: 0.66, accent: '#34d399' },
-    ];
-
+  private createButtonRow(
+    group: THREE.Group,
+    targetList: SpatialButton[],
+    defs: Array<{ id: SpatialActionId; label: string; x: number; accent: string }>
+  ): void {
     for (const def of defs) {
       const c = document.createElement('canvas');
       c.width = 320;
@@ -98,19 +97,46 @@ export class SpatialHud {
       const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(def.x, -0.47, 0.08);
-      this.actionGroup.add(mesh);
-      this.spatialButtons.push({ id: def.id, mesh, material: mat, label: def.label });
+      group.add(mesh);
+      targetList.push({ id: def.id, mesh, material: mat, label: def.label });
     }
   }
 
+  /**
+   * Builds 3D clickable buttons suspended in front of the player between rounds or when paused in XR
+   * so Meta Quest 3 players never have to remove their headset to resume, replay, or return to menu.
+   */
+  private buildSpatialActionButtons(): void {
+    this.createButtonRow(this.menuActionGroup, this.menuButtons, [
+      { id: 'restart', label: 'START / REPLAY', x: -0.66, accent: '#0ea5e9' },
+      { id: 'next-routine', label: 'NEXT WORKOUT', x: -0.22, accent: '#f97316' },
+      { id: 'toggle-env', label: 'MR / VR ARENA', x: 0.22, accent: '#eab308' },
+      { id: 'calibrate', label: 'CALIBRATE HEIGHT', x: 0.66, accent: '#34d399' },
+    ]);
+
+    this.createButtonRow(this.pauseActionGroup, this.pauseButtons, [
+      { id: 'resume', label: 'RESUME', x: -0.66, accent: '#34d399' },
+      { id: 'restart', label: 'RESTART', x: -0.22, accent: '#0ea5e9' },
+      { id: 'toggle-env', label: 'MR / VR ARENA', x: 0.22, accent: '#eab308' },
+      { id: 'main-menu', label: 'MAIN MENU', x: 0.66, accent: '#f43f5e' },
+    ]);
+  }
+
+  private getActiveButtonSet(): SpatialButton[] | null {
+    if (this.pauseActionGroup.visible) return this.pauseButtons;
+    if (this.menuActionGroup.visible) return this.menuButtons;
+    return null;
+  }
+
   public raycastButtons(rayOrigin: THREE.Vector3, rayDir: THREE.Vector3): SpatialButtonHit | null {
-    if (!this.actionGroup.visible) return null;
+    const activeButtons = this.getActiveButtonSet();
+    if (!activeButtons) return null;
     this.raycaster.set(rayOrigin, rayDir);
-    const meshes = this.spatialButtons.map((b) => b.mesh);
+    const meshes = activeButtons.map((b) => b.mesh);
     const hits = this.raycaster.intersectObjects(meshes, false);
     if (hits.length === 0) return null;
 
-    const found = this.spatialButtons.find((b) => b.mesh === hits[0].object);
+    const found = activeButtons.find((b) => b.mesh === hits[0].object);
     if (!found) return null;
     return {
       id: found.id,
@@ -119,9 +145,10 @@ export class SpatialHud {
     };
   }
 
-  public setHoveredButtons(hoveredIds: ReadonlySet<SpatialButton['id']>): void {
-    for (const btn of this.spatialButtons) {
-      const hovered = this.actionGroup.visible && hoveredIds.has(btn.id);
+  public setHoveredButtons(hoveredIds: ReadonlySet<SpatialActionId>): void {
+    const activeButtons = this.getActiveButtonSet();
+    for (const btn of [...this.menuButtons, ...this.pauseButtons]) {
+      const hovered = Boolean(activeButtons?.includes(btn) && hoveredIds.has(btn.id));
       const targetScale = hovered ? 1.08 : 1.0;
       btn.mesh.scale.set(targetScale, targetScale, 1);
       btn.material.color.setHex(hovered ? 0xfffbeb : 0xffffff);
@@ -149,7 +176,8 @@ export class SpatialHud {
     stanceLabel = 'ORTHODOX',
     sitFit = false,
     streakDays = 0,
-    handTracking = false
+    handTracking = false,
+    pinchHoldProgress = 0
   ): void {
     // Anchor HUD height gently above player's calibrated standing line of sight
     this.root.position.set(
@@ -158,8 +186,9 @@ export class SpatialHud {
       -3.25
     );
 
-    // Show interactive 3D XR buttons when in XR and not actively mid-punch stream (or in summary/lobby)
-    this.actionGroup.visible = inXr && (phase === 'lobby' || phase === 'summary' || phase === 'paused');
+    // Show interactive 3D XR buttons when in XR (pause row when paused, menu row in lobby/summary)
+    this.pauseActionGroup.visible = inXr && phase === 'paused';
+    this.menuActionGroup.visible = inXr && (phase === 'lobby' || phase === 'summary');
 
     // Redraw canvas texture at ~20 FPS for crisp telemetry with minimal GPU upload overhead
     if (nowSec - this.lastRedrawTime < 0.05) return;
@@ -174,7 +203,8 @@ export class SpatialHud {
       stanceLabel,
       sitFit,
       streakDays,
-      handTracking
+      handTracking,
+      pinchHoldProgress
     );
     this.texture.needsUpdate = true;
   }
@@ -188,7 +218,8 @@ export class SpatialHud {
     activeStanceLabel: string,
     sitFit: boolean,
     streakDays: number,
-    handTracking = false
+    handTracking = false,
+    pinchHoldProgress = 0
   ): void {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, 1024, 360);
@@ -281,12 +312,18 @@ export class SpatialHud {
     ctx.fill();
 
     let bannerText = stats.currentCallout || 'HANDS UP · CHIN TUCKED · HIT ON THE BEAT';
-    if (phase === 'summary') {
+    if (pinchHoldProgress > 0.1) {
+      const pct = Math.min(100, Math.round(pinchHoldProgress * 100));
+      const actionWord = phase === 'paused' ? 'RESUME' : 'PAUSE';
+      bannerText = `HOLD LEFT PINCH TO ${actionWord}  ·  ${pct}%`;
+    } else if (phase === 'summary') {
       const acc =
         stats.targetsTotal > 0
           ? Math.round((stats.targetsHit / stats.targetsTotal) * 100)
           : 100;
       bannerText = `ROUND COMPLETE!  ACCURACY ${acc}%  ·  MAX STREAK ${stats.maxCombo}  ·  PEAK ${stats.peakSpeedMps.toFixed(1)} m/s`;
+    } else if (phase === 'paused') {
+      bannerText = 'PAUSED  ·  POINT & SELECT TO RESUME OR EXIT';
     } else if (phase === 'lobby') {
       bannerText = 'READY IN STANCE · START WORKOUT OR LAUNCH QUEST 3 XR';
     }
@@ -296,6 +333,14 @@ export class SpatialHud {
     ctx.textAlign = 'center';
     ctx.fillText(bannerText, 512, 251, 888);
 
+    // Subtle fill progress bar along bottom edge of banner while holding left pinch
+    if (pinchHoldProgress > 0.1) {
+      ctx.fillStyle = '#34d399';
+      ctx.beginPath();
+      ctx.roundRect(44, 266, Math.round(936 * Math.min(1, pinchHoldProgress)), 8, 4);
+      ctx.fill();
+    }
+
     // Bottom Telemetry Strip: Punch Velocity + Live Head Stance Indicator
     ctx.textAlign = 'left';
     ctx.font = '700 20px system-ui, sans-serif';
@@ -304,7 +349,7 @@ export class SpatialHud {
       stats.lastSpeedMps > 0
         ? `LAST STRIKE: ${stats.lastSpeedMps.toFixed(1)} m/s (${stats.lastPowerPct}% POWER)`
         : handTracking
-          ? 'HAND TRACKING ACTIVE · PINCH MENU BUTTONS'
+          ? 'HANDS · HOLD LEFT PINCH 1s TO PAUSE'
           : 'PUNCH VELOCITY TELEMETRY ACTIVE';
     ctx.fillText(punchInfo, 48, 316, 520);
 

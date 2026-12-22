@@ -146,8 +146,16 @@ export class QuestBoxingRig {
   private activeSession: XRSession | null = null;
   private xrCalibrateTimer = -1;
   private recalibrateBtnCooldown = 0;
+  private pauseBtnCooldown = 0;
+  private leftPinchHoldSec = 0;
+  private leftPinchLatched = false;
+  private readonly _tmpJointA = new THREE.Vector3();
+  private readonly _tmpJointB = new THREE.Vector3();
+
+  public static readonly PINCH_HOLD_DURATION_SEC = 1.0;
 
   public onCalibrated?: (heightMeters: number) => void;
+  public onPauseRequested?: () => void;
   public onSessionStateChange?: (inXr: boolean, mode: EnvironmentMode) => void;
   public onSelectRay?: (rayOrigin: THREE.Vector3, rayDir: THREE.Vector3) => void;
   public onExternalHaptic?: (side: HandSide, intensity: number, durationMs: number) => void;
@@ -235,6 +243,8 @@ export class QuestBoxingRig {
       this.activeSession = null;
       this.xrSlots.clear();
       this.pointerModeEnabled = false;
+      this.leftPinchHoldSec = 0;
+      this.leftPinchLatched = false;
       for (const pv of this.pointerVisuals) {
         pv.group.visible = false;
       }
@@ -265,6 +275,14 @@ export class QuestBoxingRig {
       if (slot.isHand) return true;
     }
     return false;
+  }
+
+  public getLeftPinchHoldProgress(): number {
+    return THREE.MathUtils.clamp(
+      this.leftPinchHoldSec / QuestBoxingRig.PINCH_HOLD_DURATION_SEC,
+      0,
+      1
+    );
   }
 
   private getInputSourceForSide(side: HandSide): XRInputSource | undefined {
@@ -836,6 +854,9 @@ export class QuestBoxingRig {
     if (this.recalibrateBtnCooldown > 0) {
       this.recalibrateBtnCooldown -= dt;
     }
+    if (this.pauseBtnCooldown > 0) {
+      this.pauseBtnCooldown -= dt;
+    }
 
     if (this.isInXr()) {
       this.updateXrPose(dt, nowSec);
@@ -875,9 +896,13 @@ export class QuestBoxingRig {
       }
     }
 
-    // Check Quest B / Y button (button index 5) for instant in-headset height recalibration
+    // Check Quest controller buttons: X/A (index 4) toggles Pause, Y/B (index 5) recalibrates height
     for (const slot of this.xrSlots.values()) {
       const buttons = slot.inputSource.gamepad?.buttons;
+      if (buttons && buttons.length > 4 && buttons[4]?.pressed && this.pauseBtnCooldown <= 0) {
+        this.pauseBtnCooldown = 0.65;
+        this.onPauseRequested?.();
+      }
       if (buttons && buttons.length > 5 && buttons[5]?.pressed && this.recalibrateBtnCooldown <= 0) {
         this.recalibrateBtnCooldown = 0.8;
         this.calibrateStandingPose();
@@ -886,6 +911,7 @@ export class QuestBoxingRig {
 
     // 2. Left & Right glove world poses from Quest Touch Plus grips or bare-hand WebXR joints
     const trackedThisFrame: Record<HandSide, boolean> = { left: false, right: false };
+    let leftHandPinchSampled = false;
 
     for (const [slotIdx, slot] of this.xrSlots.entries()) {
       const gloveMesh = slot.side === 'left' ? this.leftGloveMesh : this.rightGloveMesh;
@@ -948,8 +974,44 @@ export class QuestBoxingRig {
               trackedThisFrame[slot.side] = true;
             }
           }
+
+          // Bare-hand pause gesture: steady left-hand thumb-index pinch held for 1.0s
+          // (uses left hand to avoid conflicting with Quest OS right-hand Meta gesture)
+          if (slot.side === 'left') {
+            const thumbTip = handSpace.joints['thumb-tip'];
+            const indexTip = handSpace.joints['index-finger-tip'];
+            if (thumbTip?.visible && indexTip?.visible) {
+              leftHandPinchSampled = true;
+              thumbTip.getWorldPosition(this._tmpJointA);
+              indexTip.getWorldPosition(this._tmpJointB);
+              const pinchDist = this._tmpJointA.distanceTo(this._tmpJointB);
+              const isSteady = this.gloves.left.speed < 0.9;
+
+              if (pinchDist <= 0.028 && isSteady) {
+                if (!this.leftPinchLatched && this.pauseBtnCooldown <= 0) {
+                  this.leftPinchHoldSec += dt;
+                  if (this.leftPinchHoldSec >= QuestBoxingRig.PINCH_HOLD_DURATION_SEC) {
+                    this.leftPinchLatched = true;
+                    this.leftPinchHoldSec = 0;
+                    this.pauseBtnCooldown = 0.8;
+                    this.onPauseRequested?.();
+                  }
+                }
+              } else if (pinchDist > 0.042) {
+                this.leftPinchLatched = false;
+                this.leftPinchHoldSec = 0;
+              } else {
+                this.leftPinchHoldSec = 0;
+              }
+            }
+          }
         }
       }
+    }
+
+    if (!leftHandPinchSampled) {
+      this.leftPinchHoldSec = 0;
+      this.leftPinchLatched = false;
     }
 
     // Hide & reset untracked gloves so hands leaving FOV never trigger phantom hits or velocity spikes

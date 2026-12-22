@@ -32,6 +32,7 @@ import {
   WORKOUT_ROUTINES,
 } from './routines';
 import { SpatialHud } from './spatialHud';
+import type { SpatialActionId } from './spatialHud';
 import { METRIC_META, renderDailyStatsChart } from './statsChart';
 import { TargetAndObstacleManager } from './targets';
 import type {
@@ -96,6 +97,7 @@ class PulseBoxXrApp {
   private endlessCursorBeat = 4;
 
   private phase: GamePhase = 'lobby';
+  private pausedFromPhase: 'countdown' | 'playing' = 'playing';
   private countdownSec = 0;
   private lastCountdownInt = -1;
   private lastFrameTimeMs = performance.now();
@@ -146,7 +148,10 @@ class PulseBoxXrApp {
   private readonly btnCalibrate = document.getElementById('btn-calibrate') as HTMLButtonElement;
   private readonly btnVoice = document.getElementById('btn-voice') as HTMLButtonElement;
   private readonly btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
+  private readonly btnPauseRound = document.getElementById('btn-pause-round') as HTMLButtonElement;
   private readonly btnStopRound = document.getElementById('btn-stop-round') as HTMLButtonElement;
+  private readonly elPauseModal = document.getElementById('pause-modal')!;
+  private readonly elPauseRoutineSub = document.getElementById('pause-routine-sub')!;
 
   // Daily Stats Modal state & elements
   private statsMetric: StatsMetricKey = 'kcal';
@@ -312,6 +317,10 @@ class PulseBoxXrApp {
       this.showTransientCallout(`STANCE CALIBRATED · ${heightM.toFixed(2)}m`, 1.4);
     };
 
+    this.rig.onPauseRequested = () => {
+      this.togglePause();
+    };
+
     // Forward every haptic pulse (punch impact, calibration, wall clip) to Switch Joy-Con HD Rumble!
     this.rig.onExternalHaptic = (side, intensity, durationMs) => {
       this.joycon.pulseRumble(side, intensity, durationMs);
@@ -321,6 +330,8 @@ class PulseBoxXrApp {
       this.setEnvironmentMode(mode);
       if (inXr && this.phase === 'lobby') {
         this.startWorkout();
+      } else if (!inXr && this.phase === 'paused') {
+        this.elPauseModal.classList.remove('hidden');
       }
     };
 
@@ -329,7 +340,11 @@ class PulseBoxXrApp {
     };
 
     this.spatialHud.onSpatialAction = (action) => {
-      if (action === 'restart') {
+      if (action === 'resume') {
+        this.resumeWorkout();
+      } else if (action === 'main-menu') {
+        this.returnToLobby();
+      } else if (action === 'restart') {
         this.startWorkout();
       } else if (action === 'next-routine') {
         const idx = WORKOUT_ROUTINES.findIndex((r) => r.id === this.selectedRoutine.id);
@@ -390,8 +405,8 @@ class PulseBoxXrApp {
       if (this.phase === 'lobby' || this.phase === 'summary') {
         this.elJoyConModal.classList.add('hidden');
         this.startWorkout();
-      } else {
-        this.rig.calibrateStandingPose();
+      } else if (this.phase === 'countdown' || this.phase === 'playing' || this.phase === 'paused') {
+        this.togglePause();
       }
     };
 
@@ -639,8 +654,15 @@ class PulseBoxXrApp {
       }
     });
     window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
       if (e.key === 'Escape' && !this.elStatsModal.classList.contains('hidden')) {
         this.elStatsModal.classList.add('hidden');
+        return;
+      }
+      if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
+        if (this.phase === 'countdown' || this.phase === 'playing' || this.phase === 'paused') {
+          this.togglePause();
+        }
       }
     });
 
@@ -855,8 +877,29 @@ class PulseBoxXrApp {
       this.btnMute.textContent = `Sound: ${nextMuted ? 'Muted' : 'On'}`;
     });
 
+    this.btnPauseRound.addEventListener('click', () => {
+      this.togglePause();
+    });
+
     this.btnStopRound.addEventListener('click', () => {
       this.finishWorkout();
+    });
+
+    document.getElementById('btn-resume-round')!.addEventListener('click', () => {
+      this.resumeWorkout();
+    });
+
+    document.getElementById('btn-pause-restart')!.addEventListener('click', () => {
+      this.audio.ensureInitialized();
+      this.startWorkout();
+    });
+
+    document.getElementById('btn-pause-end')!.addEventListener('click', () => {
+      this.finishWorkout();
+    });
+
+    document.getElementById('btn-pause-lobby')!.addEventListener('click', () => {
+      this.returnToLobby();
     });
 
     document.getElementById('btn-replay')!.addEventListener('click', () => {
@@ -1157,6 +1200,7 @@ class PulseBoxXrApp {
 
     this.elLobby.classList.add('hidden');
     this.elSummaryModal.classList.add('hidden');
+    this.elPauseModal.classList.add('hidden');
     this.elJoyConModal.classList.add('hidden');
     this.elStatsModal.classList.add('hidden');
     this.elCoachingHud.classList.add('hidden');
@@ -1164,6 +1208,8 @@ class PulseBoxXrApp {
     this.elLiveMetrics.classList.remove('hidden');
     this.elDesktopBar.classList.toggle('hidden', this.rig.isInXr());
     this.btnStatsModal.classList.add('hidden');
+    this.btnPauseRound.textContent = 'Pause';
+    this.btnPauseRound.classList.remove('hidden');
     this.btnStopRound.classList.remove('hidden');
 
     this.coachAvatar.setPlacement('side', this.rig.head.calibratedHeight);
@@ -1173,6 +1219,36 @@ class PulseBoxXrApp {
 
     this.refreshJoyConUiBadges();
     this.refreshHudDom();
+  }
+
+  private togglePause(): void {
+    if (this.phase === 'countdown' || this.phase === 'playing') {
+      this.pauseWorkout();
+    } else if (this.phase === 'paused') {
+      this.resumeWorkout();
+    }
+  }
+
+  private pauseWorkout(): void {
+    if (this.phase !== 'countdown' && this.phase !== 'playing') return;
+    this.pausedFromPhase = this.phase;
+    this.phase = 'paused';
+    this.coachVoice.cancel();
+    this.rig.setAutoDodge(false, 0);
+    this.btnPauseRound.textContent = 'Resume';
+    this.elCenterCallout.classList.add('hidden');
+    this.elPauseRoutineSub.textContent = `${this.selectedRoutine.name} · ${this.selectedRoutine.bpm} BPM`;
+    if (!this.rig.isInXr()) {
+      this.elPauseModal.classList.remove('hidden');
+    }
+  }
+
+  private resumeWorkout(): void {
+    if (this.phase !== 'paused') return;
+    this.phase = this.pausedFromPhase;
+    this.btnPauseRound.textContent = 'Pause';
+    this.elPauseModal.classList.add('hidden');
+    this.showTransientCallout('RESUMED!', 0.75);
   }
 
   private finishWorkout(): void {
@@ -1187,6 +1263,9 @@ class PulseBoxXrApp {
     this.renderProgressUi();
 
     this.elDesktopBar.classList.add('hidden');
+    this.elPauseModal.classList.add('hidden');
+    this.btnPauseRound.textContent = 'Pause';
+    this.btnPauseRound.classList.add('hidden');
     this.btnStopRound.classList.add('hidden');
     this.btnStatsModal.classList.remove('hidden');
     this.elCenterCallout.classList.add('hidden');
@@ -1217,11 +1296,14 @@ class PulseBoxXrApp {
     this.targetManager.clearAll();
     this.coachVoice.cancel();
     this.elSummaryModal.classList.add('hidden');
+    this.elPauseModal.classList.add('hidden');
     this.elStatsModal.classList.add('hidden');
     this.elCoachingHud.classList.add('hidden');
     this.elCoachSummaryModal.classList.add('hidden');
     this.elLiveMetrics.classList.add('hidden');
     this.elDesktopBar.classList.add('hidden');
+    this.btnPauseRound.textContent = 'Pause';
+    this.btnPauseRound.classList.add('hidden');
     this.btnStopRound.classList.add('hidden');
     this.btnStatsModal.classList.remove('hidden');
     this.elCenterCallout.classList.add('hidden');
@@ -1251,10 +1333,13 @@ class PulseBoxXrApp {
     this.phase = 'coaching';
     this.elLobby.classList.add('hidden');
     this.elSummaryModal.classList.add('hidden');
+    this.elPauseModal.classList.add('hidden');
     this.elJoyConModal.classList.add('hidden');
     this.elStatsModal.classList.add('hidden');
     this.elCoachSummaryModal.classList.add('hidden');
     this.elLiveMetrics.classList.add('hidden');
+    this.btnPauseRound.textContent = 'Pause';
+    this.btnPauseRound.classList.add('hidden');
     this.btnStopRound.classList.add('hidden');
     this.btnStatsModal.classList.remove('hidden');
     this.elCenterCallout.classList.add('hidden');
@@ -1665,7 +1750,8 @@ class PulseBoxXrApp {
       this.activeSouthpaw ? 'SOUTHPAW' : 'ORTHODOX',
       this.workoutOptions.sitFitMode,
       this.progressSnapshot.streakDays,
-      this.rig.isHandTrackingActive()
+      this.rig.isHandTrackingActive(),
+      this.rig.getLeftPinchHoldProgress()
     );
 
     // 4b. Toggle XR laser pointers (on in menus/between rounds, off while boxing) & hover feedback
@@ -1674,7 +1760,7 @@ class PulseBoxXrApp {
       (this.phase === 'lobby' || this.phase === 'summary' || this.phase === 'paused');
     this.rig.setPointerMode(pointerMenuActive);
 
-    const hoveredButtonIds = new Set<'restart' | 'next-routine' | 'toggle-env' | 'calibrate'>();
+    const hoveredButtonIds = new Set<SpatialActionId>();
     if (pointerMenuActive) {
       for (const ray of this.rig.getControllerRays()) {
         const hit = this.spatialHud.raycastButtons(ray.origin, ray.dir);

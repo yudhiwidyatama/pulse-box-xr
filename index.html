@@ -107,6 +107,9 @@
           <button id="btn-mute" type="button" class="ctrl-btn" title="Toggle Workout Audio">
             Sound: On
           </button>
+          <button id="btn-pause-round" type="button" class="ctrl-btn hidden" title="Pause Round (Shortcut: P, Esc, or Quest X/A)">
+            Pause
+          </button>
           <button id="btn-stop-round" type="button" class="ctrl-btn btn-danger hidden">
             End Round
           </button>
@@ -529,6 +532,30 @@
             </button>
             <button id="btn-coach-to-lobby" type="button" class="btn-outline">
               Back to Lobby
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Mid-Round Pause Modal (Desktop / 2D) -->
+      <section id="pause-modal" class="summary-modal hidden" data-ui-interactive="true" aria-labelledby="pause-title">
+        <div class="summary-card">
+          <p class="eyebrow">WORKOUT PAUSED</p>
+          <h2 id="pause-title">Take a Breather</h2>
+          <p id="pause-routine-sub" class="summary-sub">Press P, Esc, or Resume to continue</p>
+
+          <div class="summary-actions">
+            <button id="btn-resume-round" type="button" class="btn-primary btn-mr">
+              <span class="btn-title">Resume</span>
+            </button>
+            <button id="btn-pause-restart" type="button" class="btn-outline">
+              Restart
+            </button>
+            <button id="btn-pause-end" type="button" class="btn-outline">
+              End Round
+            </button>
+            <button id="btn-pause-lobby" type="button" class="btn-outline">
+              Main Menu
             </button>
           </div>
         </div>
