@@ -148,7 +148,8 @@ export class SpatialHud {
     inXr: boolean,
     stanceLabel = 'ORTHODOX',
     sitFit = false,
-    streakDays = 0
+    streakDays = 0,
+    handTracking = false
   ): void {
     // Anchor HUD height gently above player's calibrated standing line of sight
     this.root.position.set(
@@ -164,7 +165,17 @@ export class SpatialHud {
     if (nowSec - this.lastRedrawTime < 0.05) return;
     this.lastRedrawTime = nowSec;
 
-    this.drawScoreboard(phase, routineName, envMode, stats, head, stanceLabel, sitFit, streakDays);
+    this.drawScoreboard(
+      phase,
+      routineName,
+      envMode,
+      stats,
+      head,
+      stanceLabel,
+      sitFit,
+      streakDays,
+      handTracking
+    );
     this.texture.needsUpdate = true;
   }
 
@@ -176,7 +187,8 @@ export class SpatialHud {
     head: HeadPose,
     activeStanceLabel: string,
     sitFit: boolean,
-    streakDays: number
+    streakDays: number,
+    handTracking = false
   ): void {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, 1024, 360);
@@ -207,9 +219,10 @@ export class SpatialHud {
     ctx.fillStyle = envMode === 'passthrough' ? '#34d399' : '#38bdf8';
     const modeLabel =
       envMode === 'passthrough' ? 'MR PASSTHROUGH' : 'VR STUDIO';
+    const handsTag = handTracking ? '  ·  HANDS' : '';
     const streakText = streakDays > 0 ? `  ·  ${streakDays}D STREAK` : '';
     ctx.fillText(
-      `${modeLabel}${streakText}  ·  ${head.calibratedHeight.toFixed(2)}m`,
+      `${modeLabel}${handsTag}${streakText}  ·  ${head.calibratedHeight.toFixed(2)}m`,
       976,
       54,
       395
@@ -290,7 +303,9 @@ export class SpatialHud {
     const punchInfo =
       stats.lastSpeedMps > 0
         ? `LAST STRIKE: ${stats.lastSpeedMps.toFixed(1)} m/s (${stats.lastPowerPct}% POWER)`
-        : 'PUNCH VELOCITY TELEMETRY ACTIVE';
+        : handTracking
+          ? 'HAND TRACKING ACTIVE · PINCH MENU BUTTONS'
+          : 'PUNCH VELOCITY TELEMETRY ACTIVE';
     ctx.fillText(punchInfo, 48, 316, 520);
 
     ctx.textAlign = 'right';

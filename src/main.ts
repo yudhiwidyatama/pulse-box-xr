@@ -1453,7 +1453,8 @@ class PulseBoxXrApp {
       this.rig.isInXr(),
       this.activeSouthpaw ? 'SOUTHPAW' : 'ORTHODOX',
       this.workoutOptions.sitFitMode,
-      this.progressSnapshot.streakDays
+      this.progressSnapshot.streakDays,
+      this.rig.isHandTrackingActive()
     );
 
     // 4b. Toggle XR laser pointers (on in menus/between rounds, off while boxing) & hover feedback

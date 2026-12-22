@@ -713,6 +713,7 @@ export class TargetAndObstacleManager {
 
     for (const side of order) {
       const glove = gloves[side];
+      if (!glove.connected) continue;
       // Relative swept segment from previous frame to current frame
       relA.subVectors(glove.prevPosition, target.prevPosition);
       relB.subVectors(glove.position, target.position);

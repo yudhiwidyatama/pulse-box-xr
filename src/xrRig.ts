@@ -43,6 +43,12 @@ export interface XrControllerRay {
   dir: THREE.Vector3;
 }
 
+interface XrSlotState {
+  side: HandSide;
+  isHand: boolean;
+  inputSource: XRInputSource;
+}
+
 export class QuestBoxingRig {
   public readonly root = new THREE.Group();
   private readonly renderer: THREE.WebGLRenderer;
@@ -59,8 +65,10 @@ export class QuestBoxingRig {
   private readonly xrGrips: THREE.XRGripSpace[] = [];
   private readonly xrHands: THREE.XRHandSpace[] = [];
   private readonly pointerVisuals: XrPointerVisual[] = [];
-  private readonly controllerSideMap = new Map<number, HandSide>();
-  private readonly controllerInputSourceMap = new Map<HandSide, XRInputSource>();
+  private readonly xrSlots = new Map<number, XrSlotState>();
+  private readonly _tmpPos = new THREE.Vector3();
+  private readonly _tmpQuat = new THREE.Quaternion();
+  private readonly _tmpOffset = new THREE.Vector3();
   private pointerModeEnabled = false;
 
   // Rolling 6-sample velocity buffers (high resilience to single-frame XR jitter)
@@ -214,28 +222,64 @@ export class QuestBoxingRig {
     this.renderer.xr.setReferenceSpaceType('local-floor');
     await this.renderer.xr.setSession(session);
 
+    // Start untracked & hidden until XR controllers or tracked hands report a valid pose
+    this.resetGloveTracking('left');
+    this.resetGloveTracking('right');
+    this.leftGloveMesh.visible = false;
+    this.rightGloveMesh.visible = false;
+
     // Schedule automatic player standing height calibration once head pose stabilizes
     this.xrCalibrateTimer = 0.75;
 
     session.addEventListener('end', () => {
       this.activeSession = null;
-      this.controllerInputSourceMap.clear();
-      this.controllerSideMap.clear();
+      this.xrSlots.clear();
       this.pointerModeEnabled = false;
       for (const pv of this.pointerVisuals) {
         pv.group.visible = false;
       }
-      // Detach gloves back onto root for desktop view
+      // Restore gloves onto root and re-enable for desktop/Joy-Con view
       this.root.add(this.leftGloveMesh, this.rightGloveMesh);
       this.leftGloveMesh.visible = true;
       this.rightGloveMesh.visible = true;
       this.leftGloveMesh.rotation.set(0, 0, 0);
       this.rightGloveMesh.rotation.set(0, 0, 0);
+      this.velocityHistory.left.length = 0;
+      this.velocityHistory.right.length = 0;
+      this.gloves.left.connected = true;
+      this.gloves.right.connected = true;
+      this.gloves.left.velocity.set(0, 0, 0);
+      this.gloves.right.velocity.set(0, 0, 0);
+      this.gloves.left.speed = 0;
+      this.gloves.right.speed = 0;
       this.onSessionStateChange?.(false, preferredMode);
     });
 
     this.onSessionStateChange?.(true, preferredMode);
     return preferredMode;
+  }
+
+  public isHandTrackingActive(): boolean {
+    if (!this.isInXr()) return false;
+    for (const slot of this.xrSlots.values()) {
+      if (slot.isHand) return true;
+    }
+    return false;
+  }
+
+  private getInputSourceForSide(side: HandSide): XRInputSource | undefined {
+    for (const slot of this.xrSlots.values()) {
+      if (slot.side === side) return slot.inputSource;
+    }
+    return undefined;
+  }
+
+  private resetGloveTracking(side: HandSide): void {
+    const state = this.gloves[side];
+    state.connected = false;
+    state.velocity.set(0, 0, 0);
+    state.speed = 0;
+    this.velocityHistory[side].length = 0;
   }
 
   public async exitXrSession(): Promise<void> {
@@ -383,39 +427,73 @@ export class QuestBoxingRig {
       controller.addEventListener('connected', (event) => {
         const inputSource = (event as unknown as { data: XRInputSource }).data;
         if (!inputSource) return;
-        const handedness: HandSide =
-          inputSource.handedness === 'left'
-            ? 'left'
-            : inputSource.handedness === 'right'
-              ? 'right'
-              : i === 0
-                ? 'left'
-                : 'right';
 
-        this.controllerSideMap.set(i, handedness);
-        this.controllerInputSourceMap.set(handedness, inputSource);
-        this.gloves[handedness].connected = true;
+        const isHand = Boolean(inputSource.hand);
+        let handedness: HandSide;
+        if (inputSource.handedness === 'left') {
+          handedness = 'left';
+        } else if (inputSource.handedness === 'right') {
+          handedness = 'right';
+        } else {
+          let leftTaken = false;
+          let rightTaken = false;
+          for (const [idx, s] of this.xrSlots.entries()) {
+            if (idx === i) continue;
+            if (s.side === 'left') leftTaken = true;
+            if (s.side === 'right') rightTaken = true;
+          }
+          if (leftTaken && !rightTaken) {
+            handedness = 'right';
+          } else if (rightTaken && !leftTaken) {
+            handedness = 'left';
+          } else {
+            handedness = i === 0 ? 'left' : 'right';
+          }
+        }
+
+        this.xrSlots.set(i, { side: handedness, isHand, inputSource });
+        this.resetGloveTracking(handedness);
 
         const gloveMesh = handedness === 'left' ? this.leftGloveMesh : this.rightGloveMesh;
-        grip.add(gloveMesh);
-        // Align glove forward with Quest 3 Touch Plus natural fist angle
-        gloveMesh.position.set(0, 0.015, -0.035);
-        gloveMesh.rotation.set(-0.32, 0, 0);
-        gloveMesh.visible = !this.pointerModeEnabled;
+        if (!isHand) {
+          // Real Touch Plus controller: mount glove to grip space
+          grip.add(gloveMesh);
+          gloveMesh.position.set(0, 0.015, -0.035);
+          gloveMesh.rotation.set(-0.32, 0, 0);
+          gloveMesh.visible = !this.pointerModeEnabled;
+        } else {
+          // Bare-hand tracking: keep glove on root so Three.js hiding grip never freezes/hides it
+          this.root.add(gloveMesh);
+          gloveMesh.visible = false;
+        }
         pointerGroup.visible = this.pointerModeEnabled;
       });
 
       controller.addEventListener('disconnected', () => {
-        const side = this.controllerSideMap.get(i);
-        if (side) {
-          this.controllerInputSourceMap.delete(side);
-        }
-        this.controllerSideMap.delete(i);
+        const slot = this.xrSlots.get(i);
+        this.xrSlots.delete(i);
         pointerGroup.visible = false;
+
+        if (slot) {
+          let stillOwned = false;
+          for (const s of this.xrSlots.values()) {
+            if (s.side === slot.side) {
+              stillOwned = true;
+              break;
+            }
+          }
+          if (!stillOwned) {
+            const gloveMesh = slot.side === 'left' ? this.leftGloveMesh : this.rightGloveMesh;
+            this.root.add(gloveMesh);
+            gloveMesh.visible = false;
+            gloveMesh.rotation.set(0, 0, 0);
+            this.resetGloveTracking(slot.side);
+          }
+        }
       });
 
       controller.addEventListener('selectstart', () => {
-        if (!this.onSelectRay) return;
+        if (!this.onSelectRay || !this.pointerModeEnabled || !controller.visible) return;
         const origin = new THREE.Vector3();
         const quat = new THREE.Quaternion();
         controller.getWorldPosition(origin);
@@ -440,12 +518,17 @@ export class QuestBoxingRig {
     if (this.pointerModeEnabled === active) return;
     this.pointerModeEnabled = active;
 
-    this.leftGloveMesh.visible = !active;
-    this.rightGloveMesh.visible = !active;
+    if (active) {
+      this.leftGloveMesh.visible = false;
+      this.rightGloveMesh.visible = false;
+    } else {
+      this.leftGloveMesh.visible = this.gloves.left.connected;
+      this.rightGloveMesh.visible = this.gloves.right.connected;
+    }
 
     for (let i = 0; i < this.pointerVisuals.length; i++) {
       const pv = this.pointerVisuals[i];
-      const connected = this.controllerSideMap.has(i);
+      const connected = this.xrSlots.has(i);
       pv.group.visible = active && connected;
       if (!active) {
         pv.reticle.visible = false;
@@ -457,8 +540,9 @@ export class QuestBoxingRig {
     if (!this.pointerModeEnabled || !this.isInXr()) return [];
     const rays: XrControllerRay[] = [];
     for (let i = 0; i < this.xrControllers.length; i++) {
-      if (!this.controllerSideMap.has(i)) continue;
+      if (!this.xrSlots.has(i)) continue;
       const controller = this.xrControllers[i];
+      if (!controller.visible) continue;
       const origin = new THREE.Vector3();
       const quat = new THREE.Quaternion();
       controller.getWorldPosition(origin);
@@ -709,7 +793,7 @@ export class QuestBoxingRig {
     const clamped = THREE.MathUtils.clamp(intensity, 0.05, 1.0);
     this.onExternalHaptic?.(side, clamped, durationMs);
 
-    const source = this.controllerInputSourceMap.get(side);
+    const source = this.getInputSourceForSide(side);
     const gamepad = source?.gamepad;
     if (!gamepad) return;
 
@@ -792,60 +876,90 @@ export class QuestBoxingRig {
     }
 
     // Check Quest B / Y button (button index 5) for instant in-headset height recalibration
-    for (const source of this.controllerInputSourceMap.values()) {
-      const buttons = source.gamepad?.buttons;
+    for (const slot of this.xrSlots.values()) {
+      const buttons = slot.inputSource.gamepad?.buttons;
       if (buttons && buttons.length > 5 && buttons[5]?.pressed && this.recalibrateBtnCooldown <= 0) {
         this.recalibrateBtnCooldown = 0.8;
         this.calibrateStandingPose();
       }
     }
 
-    // 2. Left & Right glove world positions from Quest Touch Plus grips (or Hand Tracking fallback)
-    const worldPosLeft = new THREE.Vector3();
-    const worldPosRight = new THREE.Vector3();
+    // 2. Left & Right glove world poses from Quest Touch Plus grips or bare-hand WebXR joints
+    const trackedThisFrame: Record<HandSide, boolean> = { left: false, right: false };
 
-    let gotLeft = false;
-    let gotRight = false;
+    for (const [slotIdx, slot] of this.xrSlots.entries()) {
+      const gloveMesh = slot.side === 'left' ? this.leftGloveMesh : this.rightGloveMesh;
 
-    if (this.leftGloveMesh.parent && this.leftGloveMesh.parent !== this.root) {
-      this.leftGloveMesh.getWorldPosition(worldPosLeft);
-      gotLeft = true;
-    }
-    if (this.rightGloveMesh.parent && this.rightGloveMesh.parent !== this.root) {
-      this.rightGloveMesh.getWorldPosition(worldPosRight);
-      gotRight = true;
-    }
-
-    // Quest 3 Hand Tracking fallback if controllers are set down
-    if (!gotLeft || !gotRight) {
-      for (let i = 0; i < this.xrHands.length; i++) {
-        const handSpace = this.xrHands[i] as unknown as {
+      if (!slot.isHand) {
+        const grip = this.xrGrips[slotIdx];
+        if (grip && grip.visible) {
+          if (gloveMesh.parent !== grip) {
+            grip.add(gloveMesh);
+            gloveMesh.position.set(0, 0.015, -0.035);
+            gloveMesh.rotation.set(-0.32, 0, 0);
+          }
+          gloveMesh.visible = !this.pointerModeEnabled;
+          gloveMesh.getWorldPosition(this._tmpPos);
+          this.recordGlovePosition(slot.side, this._tmpPos, nowSec);
+          this.gloves[slot.side].connected = true;
+          trackedThisFrame[slot.side] = true;
+        }
+      } else {
+        const handSpace = this.xrHands[slotIdx] as unknown as {
+          visible?: boolean;
           joints?: Record<string, THREE.Object3D>;
         };
-        const knuckleJoint =
-          handSpace.joints?.['middle-finger-metacarpal'] ?? handSpace.joints?.['wrist'];
-        if (knuckleJoint) {
-          const jPos = new THREE.Vector3();
-          knuckleJoint.getWorldPosition(jPos);
-          if (jPos.lengthSq() > 0.001) {
-            if (!gotLeft && i === 0) {
-              worldPosLeft.copy(jPos);
-              this.root.add(this.leftGloveMesh);
-              this.leftGloveMesh.position.copy(jPos);
-              gotLeft = true;
-            } else if (!gotRight) {
-              worldPosRight.copy(jPos);
-              this.root.add(this.rightGloveMesh);
-              this.rightGloveMesh.position.copy(jPos);
-              gotRight = true;
+        if (handSpace?.visible && handSpace.joints) {
+          // Anchor glove along W3C WebXR hand axes (-Z toward fingertips, +Y dorsal)
+          let anchorJoint: THREE.Object3D | undefined;
+          let offsetZ = 0;
+
+          const metacarpal = handSpace.joints['middle-finger-metacarpal'];
+          const proximal = handSpace.joints['middle-finger-phalanx-proximal'];
+          const wrist = handSpace.joints['wrist'];
+
+          if (metacarpal?.visible) {
+            anchorJoint = metacarpal;
+            offsetZ = -0.028;
+          } else if (proximal?.visible) {
+            anchorJoint = proximal;
+            offsetZ = 0.015;
+          } else if (wrist?.visible) {
+            anchorJoint = wrist;
+            offsetZ = -0.085;
+          }
+
+          if (anchorJoint) {
+            anchorJoint.getWorldPosition(this._tmpPos);
+            anchorJoint.getWorldQuaternion(this._tmpQuat);
+            if (this._tmpPos.lengthSq() > 0.001) {
+              this._tmpOffset.set(0, 0, offsetZ).applyQuaternion(this._tmpQuat);
+              this._tmpPos.add(this._tmpOffset);
+
+              if (gloveMesh.parent !== this.root) {
+                this.root.add(gloveMesh);
+              }
+              gloveMesh.position.copy(this._tmpPos);
+              gloveMesh.quaternion.copy(this._tmpQuat);
+              gloveMesh.visible = !this.pointerModeEnabled;
+
+              this.recordGlovePosition(slot.side, this._tmpPos, nowSec);
+              this.gloves[slot.side].connected = true;
+              trackedThisFrame[slot.side] = true;
             }
           }
         }
       }
     }
 
-    if (gotLeft) this.recordGlovePosition('left', worldPosLeft, nowSec);
-    if (gotRight) this.recordGlovePosition('right', worldPosRight, nowSec);
+    // Hide & reset untracked gloves so hands leaving FOV never trigger phantom hits or velocity spikes
+    for (const side of ['left', 'right'] as const) {
+      if (!trackedThisFrame[side]) {
+        const gloveMesh = side === 'left' ? this.leftGloveMesh : this.rightGloveMesh;
+        gloveMesh.visible = false;
+        this.resetGloveTracking(side);
+      }
+    }
   }
 
   private updateDesktopPose(dt: number, nowSec: number): void {
@@ -949,10 +1063,21 @@ export class QuestBoxingRig {
     overrideVel: THREE.Vector3 | null = null
   ): void {
     const state = this.gloves[side];
+    const history = this.velocityHistory[side];
+    const isFirstSample = history.length === 0 && !overrideVel;
+
+    if (isFirstSample) {
+      state.prevPosition.copy(newPos);
+      state.position.copy(newPos);
+      history.push({ pos: newPos.clone(), time: nowSec });
+      state.velocity.set(0, 0, 0);
+      state.speed = 0;
+      return;
+    }
+
     state.prevPosition.copy(state.position);
     state.position.copy(newPos);
 
-    const history = this.velocityHistory[side];
     history.push({ pos: newPos.clone(), time: nowSec });
     // Keep samples within a 45ms rolling window (always retaining at least 2 samples)
     while (history.length > 2 && nowSec - history[0].time > 0.045) {
