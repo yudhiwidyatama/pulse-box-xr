@@ -84,11 +84,16 @@ This document captures the current functional and technical requirements for **P
   - Coach steps to close sparring range (`z = centerZ - 1.24 m`) wearing procedural 3D focus mitts with hit-recoil springs and shrinking timing rings.
   - **Four Routines:** *Pad Work 101* (visual, 90s), *Pro Mitt Combos* (snap-paced with speed ramp, 105s), *Blind Callout IQ* (neutral leather mitts + spoken boxing numbers `1`–`6`, 95s), and *Coach Burnout* (rapid-fire alternating mitts & duck weaves, 75s).
   - **Player-Paced Combo & Counter-Swing Loop:** Swept segment-to-sphere collision against live mitt world positions with anti-double-hit rearm locks, stance-relative numbering (Orthodox/Southpaw mirrored), Action Assist / Sit Fit filtering, and telegraphed horizontal duck bars / slip lane beams that upgrade the next punch to a **Gold Counter Mitt** (2× points) when cleared.
+- **Fantasy Rift Combat (`Fantasy Rift` tab):**
+  - Replaces the Coach Avatar with wave-spawned procedural fantasy foes emerging from the rift portal inside the `rift` arena theme (indigo-obsidian tiles, violet pillars, magenta/violet horizon glow; lobby theme is saved and restored automatically on exit).
+  - **Four Encounters:** *Goblin Rift Raid* (95s, 118 BPM), *Citadel Gauntlet* (115s, 126 BPM), *Arcane Wyrm Boss* (120s, 132 BPM, fixed 3-phase raid boss), and *Endless Rift Survival* (endless, 128 BPM, boss every 4 waves).
+  - **Four Procedural Archetypes:** *Shadow Imp* (lane darting), *Obsidian Golem* (2 breakable armor plates → 3.6s Stagger Frenzy with gold `ANY` weak-point core), *Runic Shield Knight* (movable hex shield that clangs blocked punches + dodge guard-break → Gold Counter Rune), and *Arcane Wyrm* (3-phase boss with flapping wings, animated jaw, fireball volleys, close hooks/uppers, and 4s Heart Core Stagger Frenzy).
+  - **Combat Mechanics:** Swept collision on weak-points, anti-double-hit rearm locks, parryable arcane fireballs that reverse back into the enemy for heavy damage, and a **Stamina Shield** (`100%`, `+12%` dodge/parry, `-20%` hit, triggering **Second Wind** at `0%` that restores `40%` after 3 landed hits).
 
 ---
 
 ## 5. Non-Functional & Deployment Requirements
 
-- **Zero External Media Assets:** All music grooves, focus-mitt punch SFX, ring bells, and voice cues are synthesized in-browser via WebAudio and Web Speech API.
-- **Responsive Desktop & XR UI:** Topbar fits on a single line at `1280×712`; lobby uses a compact 2×2 routine grid with `localStorage` persistence for options and progress.
+- **Zero External Media Assets:** All music grooves (including `'rift'` war-drums and D-minor bassline), focus-mitt and rift combat SFX (armor break, shield clang, fireball parry, enemy K.O.), ring bells, and voice cues are synthesized in-browser via WebAudio and Web Speech API.
+- **Responsive Desktop & XR UI:** Topbar fits on a single line at `1280×712`; lobby displays 3 mode tabs, 4 arena theme pills, and a compact 2×2 routine grid with zero vertical scrollbar on `.lobby-card` and `localStorage` persistence for options and progress.
 - **HTTPS Hosting:** WebXR and WebHID require a secure context (`https://` or `localhost`). Deployed automatically to GitHub Pages on push to `main`.

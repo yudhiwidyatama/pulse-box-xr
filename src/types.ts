@@ -12,7 +12,7 @@ export type GamePhase = 'lobby' | 'countdown' | 'playing' | 'coaching' | 'paused
 
 export type StanceMode = 'orthodox' | 'southpaw' | 'auto-switch';
 
-export type ArenaTheme = 'midnight' | 'rooftop' | 'championship';
+export type ArenaTheme = 'midnight' | 'rooftop' | 'championship' | 'rift';
 
 export interface WorkoutOptions {
   stanceMode: StanceMode;
@@ -70,7 +70,7 @@ export interface ObstacleSpawnStep {
 
 export type RoutineStep = TargetSpawnStep | ObstacleSpawnStep;
 
-export type WorkoutMode = 'runway' | 'mitt-drill';
+export type WorkoutMode = 'runway' | 'mitt-drill' | 'rift-combat';
 
 export type MittStyle = 'visual' | 'pro' | 'blind' | 'burnout';
 
@@ -82,6 +82,20 @@ export interface MittDrillConfig {
   blindCallout: boolean;
   enableCounterSwings: boolean;
   speedRamp: boolean;
+}
+
+export type RiftEncounterStyle = 'skirmish' | 'citadel' | 'boss' | 'endless';
+
+export type RiftEnemyType = 'imp' | 'golem' | 'knight' | 'wyrm';
+
+export interface RiftCombatConfig {
+  style: RiftEncounterStyle;
+  enemyPool: RiftEnemyType[];
+  bossEveryWaves?: number;
+  fixedBossEncounter?: boolean;
+  attackCadenceSec: number;
+  projectileSpeed: number;
+  damageScale: number;
 }
 
 export interface WorkoutRoutine {
@@ -97,6 +111,7 @@ export interface WorkoutRoutine {
   endless?: boolean;
   mode?: WorkoutMode;
   mittConfig?: MittDrillConfig;
+  riftConfig?: RiftCombatConfig;
 }
 
 export interface GloveState {

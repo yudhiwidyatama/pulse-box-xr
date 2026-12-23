@@ -130,6 +130,30 @@
         </div>
       </div>
 
+      <!-- Compact Top-Center Fantasy Rift Combat HUD (shown during Rift Combat) -->
+      <div id="rift-hud" class="rift-hud hidden" aria-live="polite">
+        <div class="rift-hud-top">
+          <div class="rift-enemy-title">
+            <span id="rift-enemy-name" class="rift-enemy-name">Shadow Imp</span>
+            <span id="rift-enemy-badge" class="rift-badge">WAVE 1</span>
+          </div>
+          <div class="rift-hud-stats">
+            <span id="rift-ko-count" class="rift-ko-pill">0 KO</span>
+            <span id="rift-shield-pill" class="rift-shield-pill">SHIELD 100%</span>
+          </div>
+        </div>
+        <div class="rift-hp-row">
+          <div class="rift-hp-track">
+            <div id="rift-hp-fill" class="rift-hp-fill"></div>
+          </div>
+          <span id="rift-hp-text" class="rift-hp-text">360/360</span>
+        </div>
+        <div class="rift-bottom-row">
+          <span id="rift-armor-pips" class="rift-armor-pips"></span>
+          <span id="rift-action-hint" class="rift-action-hint">STRIKE WEAK-POINTS!</span>
+        </div>
+      </div>
+
       <!-- Lobby / Launch Drawer -->
       <main id="lobby-panel" class="lobby-panel" data-ui-interactive="true">
         <section class="lobby-card">
@@ -153,8 +177,9 @@
               </div>
             </div>
             <div class="mode-tabs" role="tablist" aria-label="Gameplay Mode">
-              <button id="tab-mode-runway" type="button" class="mode-tab active" role="tab" aria-selected="true">Rhythm Runway</button>
-              <button id="tab-mode-mitt" type="button" class="mode-tab" role="tab" aria-selected="false">Live Mitt Drills</button>
+              <button id="tab-mode-runway" type="button" class="mode-tab active" role="tab" aria-selected="true">Runway</button>
+              <button id="tab-mode-mitt" type="button" class="mode-tab" role="tab" aria-selected="false">Mitt Drills</button>
+              <button id="tab-mode-rift" type="button" class="mode-tab" role="tab" aria-selected="false">Fantasy Rift</button>
             </div>
             <div id="routine-list" class="routine-list" role="radiogroup" aria-label="Workout Routines"></div>
           </div>
@@ -183,6 +208,7 @@
                 <button id="opt-theme-midnight" type="button" class="opt-pill active">Midnight</button>
                 <button id="opt-theme-rooftop" type="button" class="opt-pill">Rooftop</button>
                 <button id="opt-theme-championship" type="button" class="opt-pill">Gold</button>
+                <button id="opt-theme-rift" type="button" class="opt-pill">Rift</button>
               </div>
             </div>
           </div>

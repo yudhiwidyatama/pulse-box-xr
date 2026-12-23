@@ -279,6 +279,10 @@ body {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
+body:has(#rift-hud:not(.hidden)) .center-callout {
+  top: 8.35rem;
+}
+
 /* Lobby Panel (Left-Docked Architectural Surface so 3D Arena & Gloves stay visible) */
 .lobby-panel {
   position: fixed;
@@ -318,7 +322,7 @@ body {
 
 .lobby-header h1 {
   font-family: var(--font-display);
-  font-size: 1.76rem;
+  font-size: 1.56rem;
   font-weight: 800;
   line-height: 0.95;
   letter-spacing: 0.03em;
@@ -326,9 +330,9 @@ body {
 }
 
 .lead {
-  margin-top: 0.14rem;
-  font-size: 0.72rem;
-  line-height: 1.25;
+  margin-top: 0.08rem;
+  font-size: 0.69rem;
+  line-height: 1.22;
   color: var(--text-secondary);
 }
 
@@ -336,12 +340,12 @@ body {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 0.28rem;
+  margin-bottom: 0.22rem;
 }
 
 .section-heading h2 {
   font-family: var(--font-display);
-  font-size: 0.94rem;
+  font-size: 0.9rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -350,15 +354,15 @@ body {
 
 .mono-tag {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   color: var(--rear-vermilion-bright);
 }
 
 .mode-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.28rem;
-  margin-bottom: 0.24rem;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.24rem;
+  margin-bottom: 0.22rem;
   padding: 0.12rem;
   background: hsla(218, 28%, 8%, 0.72);
   border: 1px solid var(--border-subtle);
@@ -371,11 +375,11 @@ body {
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-display);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  padding: 0.2rem 0.46rem;
+  padding: 0.2rem 0.36rem;
   border-radius: 6px;
   cursor: pointer;
   white-space: nowrap;
@@ -398,10 +402,16 @@ body {
   border-color: hsla(45, 93%, 52%, 0.5);
 }
 
+.mode-tab.active-rift {
+  background: hsla(271, 86%, 64%, 0.2);
+  color: hsl(274, 96%, 82%);
+  border-color: hsla(271, 86%, 68%, 0.56);
+}
+
 .routine-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 0.34rem;
+  gap: 0.3rem;
 }
 
 .routine-option {
@@ -413,7 +423,7 @@ body {
   background: hsla(217, 22%, 14%, 0.72);
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
-  padding: 0.42rem 0.58rem;
+  padding: 0.34rem 0.5rem;
   cursor: pointer;
   color: var(--text-primary);
   transition: background-color 140ms ease, border-color 140ms ease;
@@ -432,12 +442,12 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.06rem;
+  gap: 0.04rem;
 }
 
 .routine-name {
   font-weight: 700;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -446,7 +456,7 @@ body {
 
 .routine-meta {
   font-family: var(--font-mono);
-  font-size: 0.6rem;
+  font-size: 0.59rem;
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -455,9 +465,9 @@ body {
 }
 
 .routine-desc {
-  margin-top: 0.14rem;
-  font-size: 0.67rem;
-  line-height: 1.26;
+  margin-top: 0.12rem;
+  font-size: 0.65rem;
+  line-height: 1.22;
   color: var(--text-muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -469,25 +479,25 @@ body {
 .launch-stack {
   display: flex;
   flex-direction: column;
-  gap: 0.44rem;
+  gap: 0.34rem;
 }
 
 .xr-launch-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.48rem;
+  gap: 0.42rem;
 }
 
 .btn-primary {
   appearance: none;
   border: none;
   border-radius: 8px;
-  padding: 0.56rem 0.68rem;
+  padding: 0.46rem 0.6rem;
   cursor: pointer;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.1rem;
+  gap: 0.08rem;
   text-align: left;
   transition: transform 110ms ease, filter 140ms ease;
 }
@@ -512,14 +522,14 @@ body {
 
 .btn-title {
   font-family: var(--font-display);
-  font-size: 1.08rem;
+  font-size: 1.02rem;
   font-weight: 800;
   letter-spacing: 0.03em;
   text-transform: uppercase;
 }
 
 .btn-sub {
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 600;
   opacity: 0.85;
 }
@@ -531,9 +541,9 @@ body {
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
   border-radius: 9px;
-  padding: 0.72rem 1rem;
+  padding: 0.52rem 0.82rem;
   font-family: var(--font-display);
-  font-size: 1.05rem;
+  font-size: 1.0rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -557,17 +567,17 @@ body {
 
 .guide-strip {
   border-top: 1px solid var(--border-subtle);
-  padding-top: 0.46rem;
+  padding-top: 0.38rem;
   display: flex;
   flex-direction: column;
-  gap: 0.28rem;
+  gap: 0.22rem;
 }
 
 .glove-legend {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.75rem;
+  gap: 0.14rem;
+  font-size: 0.69rem;
   color: var(--text-secondary);
 }
 
@@ -1828,4 +1838,174 @@ body {
   transform-origin: left center;
   transition: width 40ms linear;
 }
+
+/* Fantasy Rift Combat Top-Center HUD */
+.rift-hud {
+  position: fixed;
+  top: 3.45rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.24rem;
+  min-width: min(410px, calc(100vw - 2rem));
+  max-width: min(580px, calc(100vw - 2rem));
+  padding: 0.4rem 0.72rem 0.36rem;
+  border-radius: 11px;
+  background: linear-gradient(160deg, hsla(262, 42%, 11%, 0.88) 0%, hsla(224, 34%, 9%, 0.86) 100%);
+  backdrop-filter: blur(12px);
+  border: 1px solid hsla(271, 78%, 68%, 0.45);
+  box-shadow: 0 14px 36px rgba(10, 4, 24, 0.56);
+}
+
+.rift-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+}
+
+.rift-enemy-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.rift-enemy-name {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+
+.rift-badge {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 0.12rem 0.38rem;
+  border-radius: 4px;
+  background: hsla(271, 86%, 64%, 0.22);
+  color: hsl(276, 95%, 84%);
+  border: 1px solid hsla(271, 86%, 68%, 0.5);
+  white-space: nowrap;
+}
+
+.rift-badge.stagger {
+  background: hsla(45, 93%, 52%, 0.28);
+  color: var(--power-gold);
+  border-color: hsla(45, 93%, 52%, 0.72);
+}
+
+.rift-badge.ko {
+  background: hsla(160, 84%, 40%, 0.26);
+  color: hsl(160, 84%, 70%);
+  border-color: hsla(160, 84%, 48%, 0.65);
+}
+
+.rift-hud-stats {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.rift-ko-pill,
+.rift-shield-pill {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 800;
+  padding: 0.12rem 0.42rem;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.rift-ko-pill {
+  background: hsla(346, 78%, 54%, 0.2);
+  color: hsl(348, 95%, 78%);
+  border: 1px solid hsla(346, 78%, 58%, 0.45);
+}
+
+.rift-shield-pill {
+  background: hsla(160, 84%, 40%, 0.18);
+  color: hsl(160, 84%, 68%);
+  border: 1px solid hsla(160, 84%, 48%, 0.45);
+}
+
+.rift-shield-pill.low {
+  background: hsla(0, 84%, 56%, 0.24);
+  color: hsl(0, 92%, 78%);
+  border-color: hsla(0, 84%, 58%, 0.65);
+}
+
+.rift-hp-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.rift-hp-track {
+  flex: 1;
+  height: 9px;
+  border-radius: 999px;
+  background: hsla(240, 26%, 16%, 0.9);
+  border: 1px solid hsla(271, 60%, 65%, 0.24);
+  overflow: hidden;
+}
+
+.rift-hp-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #e11d48 0%, #c026d3 65%, #f472b6 100%);
+  transition: width 90ms ease-out;
+}
+
+.rift-hp-fill.stagger {
+  background: linear-gradient(90deg, #eab308 0%, #fde047 100%);
+}
+
+.rift-hp-text {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  min-width: 68px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.rift-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.rift-armor-pips {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: var(--lead-cyan-bright);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.rift-action-hint {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #fde047;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 

@@ -40,7 +40,7 @@ export class WorkoutAudioEngine {
   /**
    * Drives a punchy electronic workout groove synced to exact songBeat.
    */
-  public updateBeatGroove(songBeat: number, style: 'hiit' | 'gym' = 'hiit'): void {
+  public updateBeatGroove(songBeat: number, style: 'hiit' | 'gym' | 'rift' = 'hiit'): void {
     if (!this.ctx || !this.masterGain || this.muted || songBeat < 0) return;
 
     const sixteenth = Math.floor(songBeat * 4);
@@ -49,6 +49,27 @@ export class WorkoutAudioEngine {
 
     const stepInBar = sixteenth % 16;
     const now = this.ctx.currentTime;
+
+    if (style === 'rift') {
+      // Deeper war-drum kick with driving double-kick pickup on step 14
+      if (stepInBar % 4 === 0 || stepInBar === 14) {
+        this.triggerWarDrumKick(now, stepInBar === 0 ? 0.48 : stepInBar === 14 ? 0.3 : 0.38);
+      }
+      if (stepInBar === 4 || stepInBar === 12) {
+        this.triggerSnare(now, 0.25);
+      }
+      if (stepInBar % 2 === 0) {
+        const accent = stepInBar % 4 === 2;
+        this.triggerHiHat(now, accent ? 0.085 : 0.04, accent ? 0.075 : 0.032);
+      }
+      if (stepInBar === 2 || stepInBar === 6 || stepInBar === 10 || stepInBar === 14) {
+        const notes = [36.71, 43.65, 49.0, 41.2]; // D1, F1, G1, E1 dark minor progression
+        const freq = notes[Math.floor(sixteenth / 16) % notes.length];
+        this.triggerBassNote(now, freq, 0.2);
+      }
+      return;
+    }
+
     const level = style === 'gym' ? 0.55 : 1.0;
 
     // 4-on-the-floor electronic workout kick (steps 0, 4, 8, 12)
@@ -73,6 +94,23 @@ export class WorkoutAudioEngine {
       const freq = notes[Math.floor(sixteenth / 16) % notes.length];
       this.triggerBassNote(now, freq, 0.15 * level);
     }
+  }
+
+  private triggerWarDrumKick(time: number, gainLevel: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(128, time);
+    osc.frequency.exponentialRampToValueAtTime(38, time + 0.14);
+
+    gain.gain.setValueAtTime(gainLevel, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.22);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.23);
   }
 
   private triggerKick(time: number, gainLevel: number): void {
@@ -385,5 +423,147 @@ export class WorkoutAudioEngine {
     bp.connect(g);
     g.connect(this.masterGain);
     src.start(now);
+  }
+
+  /**
+   * Shattering crystal burst + deep sub-drop when breaking Golem armor or Knight guard.
+   */
+  public playArmorBreak(): void {
+    this.ensureInitialized();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(220, now);
+    sub.frequency.exponentialRampToValueAtTime(44, now + 0.24);
+    subGain.gain.setValueAtTime(0.32, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 600;
+    sub.connect(lp);
+    lp.connect(subGain);
+    subGain.connect(this.masterGain);
+    sub.start(now);
+    sub.stop(now + 0.27);
+
+    const len = Math.floor(this.ctx.sampleRate * 0.22);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.32));
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2400;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.36, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    noise.connect(hp);
+    hp.connect(ng);
+    ng.connect(this.masterGain);
+    noise.start(now);
+  }
+
+  /**
+   * Metallic detuned clang when punching a Runic Shield Knight's guarded side.
+   */
+  public playShieldClang(): void {
+    this.ensureInitialized();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    [
+      { freq: 520, type: 'triangle' as OscillatorType, gain: 0.24 },
+      { freq: 777, type: 'square' as OscillatorType, gain: 0.14 },
+    ].forEach(({ freq, type, gain }) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.88, now + 0.16);
+      g.gain.setValueAtTime(gain, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    });
+  }
+
+  /**
+   * Rising arcane reflection sweep + crystalline ping when parrying a Boss fireball.
+   */
+  public playFireballParry(): void {
+    this.ensureInitialized();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    const sweep = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sweep.type = 'sawtooth';
+    sweep.frequency.setValueAtTime(280, now);
+    sweep.frequency.exponentialRampToValueAtTime(880, now + 0.18);
+    sg.gain.setValueAtTime(0.22, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1200;
+    bp.Q.value = 1.4;
+    sweep.connect(bp);
+    bp.connect(sg);
+    sg.connect(this.masterGain);
+    sweep.start(now);
+    sweep.stop(now + 0.21);
+
+    const ping = this.ctx.createOscillator();
+    const pg = this.ctx.createGain();
+    ping.type = 'triangle';
+    ping.frequency.setValueAtTime(1046.5, now + 0.04);
+    pg.gain.setValueAtTime(0.2, now + 0.04);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    ping.connect(pg);
+    pg.connect(this.masterGain);
+    ping.start(now + 0.04);
+    ping.stop(now + 0.25);
+  }
+
+  /**
+   * Heavy bass drop + triumphant fifth chime on enemy defeat.
+   */
+  public playEnemyKo(): void {
+    this.ensureInitialized();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    const drop = this.ctx.createOscillator();
+    const dg = this.ctx.createGain();
+    drop.type = 'sine';
+    drop.frequency.setValueAtTime(150, now);
+    drop.frequency.exponentialRampToValueAtTime(34, now + 0.36);
+    dg.gain.setValueAtTime(0.45, now);
+    dg.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    drop.connect(dg);
+    dg.connect(this.masterGain);
+    drop.start(now);
+    drop.stop(now + 0.4);
+
+    [440, 659.25, 880].forEach((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      const t0 = now + idx * 0.06;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.18, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.38);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.4);
+    });
   }
 }

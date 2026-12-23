@@ -27,6 +27,7 @@ import type {
   StatsRangeDays,
 } from './progress';
 import { MittDrillManager } from './mittDrill';
+import { RiftCombatManager } from './riftCombat';
 import {
   generateEndlessPhrase,
   getRoutineMode,
@@ -69,6 +70,7 @@ class PulseBoxXrApp {
   private readonly coachVoice: CoachVoice;
   private readonly spatialHud: SpatialHud;
   private readonly mittDrill: MittDrillManager;
+  private readonly riftCombat: RiftCombatManager;
 
   // Coaching Drill Mode state
   private coachSteps: CoachDrillStep[] = [];
@@ -89,6 +91,8 @@ class PulseBoxXrApp {
   private announcedTenSec = false;
   private consecutiveMisses = 0;
   private lastFeedbackVoiceMs = 0;
+  private savedArenaThemeBeforeRift: ArenaTheme | null = null;
+  private riftKOs = 0;
 
   private xrSupport: XrSupportInfo = {
     webxrAvailable: false,
@@ -113,6 +117,10 @@ class PulseBoxXrApp {
   private lastAutoMittId = -1;
   private autoMittReactTimer = 0;
   private lastMittStepsKey = '';
+  private readonly autoPunchedRiftIds = new Set<number>();
+  private lastAutoRiftId = -1;
+  private autoRiftReactTimer = 0;
+  private autoRiftAltHand: HandSide = 'left';
 
   private stats: SessionStats = this.createEmptyStats(WORKOUT_ROUTINES[0]);
 
@@ -122,10 +130,20 @@ class PulseBoxXrApp {
   private readonly elSelectedBpmTag = document.getElementById('selected-bpm-tag')!;
   private readonly tabModeRunway = document.getElementById('tab-mode-runway') as HTMLButtonElement;
   private readonly tabModeMitt = document.getElementById('tab-mode-mitt') as HTMLButtonElement;
+  private readonly tabModeRift = document.getElementById('tab-mode-rift') as HTMLButtonElement;
   private readonly elMittComboStrip = document.getElementById('mitt-combo-strip')!;
   private readonly elMittPhasePill = document.getElementById('mitt-phase-pill')!;
   private readonly elMittStepsRow = document.getElementById('mitt-steps-row')!;
   private readonly elMittTimerFill = document.getElementById('mitt-timer-fill')!;
+  private readonly elRiftHud = document.getElementById('rift-hud')!;
+  private readonly elRiftEnemyName = document.getElementById('rift-enemy-name')!;
+  private readonly elRiftEnemyBadge = document.getElementById('rift-enemy-badge')!;
+  private readonly elRiftKoCount = document.getElementById('rift-ko-count')!;
+  private readonly elRiftShieldPill = document.getElementById('rift-shield-pill')!;
+  private readonly elRiftHpFill = document.getElementById('rift-hp-fill')!;
+  private readonly elRiftHpText = document.getElementById('rift-hp-text')!;
+  private readonly elRiftArmorPips = document.getElementById('rift-armor-pips')!;
+  private readonly elRiftActionHint = document.getElementById('rift-action-hint')!;
   private readonly elStatusChip = document.getElementById('xr-status-chip')!;
   private readonly elStatusNotice = document.getElementById('status-notice')!;
   private readonly elLiveMetrics = document.getElementById('live-metrics')!;
@@ -212,6 +230,7 @@ class PulseBoxXrApp {
   private readonly optThemeMidnight = document.getElementById('opt-theme-midnight') as HTMLButtonElement;
   private readonly optThemeRooftop = document.getElementById('opt-theme-rooftop') as HTMLButtonElement;
   private readonly optThemeChampionship = document.getElementById('opt-theme-championship') as HTMLButtonElement;
+  private readonly optThemeRift = document.getElementById('opt-theme-rift') as HTMLButtonElement;
 
   private readonly elLobbyStreakBadge = document.getElementById('lobby-streak-badge')!;
   private readonly elLobbyCalendarRow = document.getElementById('lobby-calendar-row')!;
@@ -269,6 +288,7 @@ class PulseBoxXrApp {
     this.coachVoice = new CoachVoice(this.workoutOptions.voiceCoach);
     this.spatialHud = new SpatialHud(this.scene);
     this.mittDrill = new MittDrillManager(this.coachAvatar);
+    this.riftCombat = new RiftCombatManager(this.scene);
 
     this.bindGameCallbacks();
     this.bindJoyConCallbacks();
@@ -413,6 +433,62 @@ class PulseBoxXrApp {
       this.targetManager.spawnFloatingLabel('COUNTER READY!', pos, '#fde047');
       this.showTransientCallout('COUNTER READY!', 0.65);
     };
+
+    this.riftCombat.onTargetHit = (res) => {
+      this.targetManager.triggerHitEffects(res);
+      this.handleTargetHit(res);
+    };
+    this.riftCombat.onTargetMiss = (_hand, _punchType, pos) => {
+      this.targetManager.spawnFloatingLabel('MISSED', pos, '#ef4444');
+      this.handleTargetMiss();
+    };
+    this.riftCombat.onObstacleResolved = (outcome) => this.handleObstacleOutcome(outcome, true);
+    this.riftCombat.onArmorBreak = (pos, label) => {
+      this.audio.playArmorBreak();
+      this.targetManager.spawnFloatingLabel(label, pos, '#fde047');
+      this.rig.pulseHaptic('left', 0.9, 100);
+      this.rig.pulseHaptic('right', 0.9, 100);
+    };
+    this.riftCombat.onShieldClang = (pos) => {
+      this.audio.playShieldClang();
+      this.rig.pulseHaptic('left', 0.55, 80);
+      this.rig.pulseHaptic('right', 0.55, 80);
+      this.speakFeedback('Shielded! Hit the open flank!', 2200, false);
+      this.targetManager.spawnFloatingLabel('CLANG!', pos, '#38bdf8');
+    };
+    this.riftCombat.onFireballParry = (pos) => {
+      this.audio.playFireballParry();
+      this.targetManager.spawnFloatingLabel('PARRIED!', pos, '#67e8f9');
+    };
+    this.riftCombat.onEnemyKo = (enemyName, pos, isBoss) => {
+      this.riftKOs = this.riftCombat.getKos();
+      this.audio.playEnemyKo();
+      const bonus = isBoss ? 1500 : 500;
+      this.stats.score += bonus * this.stats.multiplier;
+      this.targetManager.spawnFloatingLabel(
+        isBoss ? `BOSS SLAIN! +${bonus}` : `K.O.! +${bonus}`,
+        pos,
+        '#fde047'
+      );
+      this.showTransientCallout(isBoss ? `${enemyName.toUpperCase()} SLAIN!` : `${enemyName.toUpperCase()} K.O.!`, 1.4);
+      this.coachVoice.speak(isBoss ? 'Boss defeated! Incredible!' : 'Knockout!', true);
+      this.refreshHudDom();
+    };
+    this.riftCombat.onFloatingText = (text, pos, hexColor) => {
+      this.targetManager.spawnFloatingLabel(text, pos, hexColor);
+    };
+    this.riftCombat.onCalloutChange = (bannerText, spokenText, priority) => {
+      this.stats.currentCallout = bannerText;
+      this.showTransientCallout(bannerText, 1.35);
+      if (spokenText) {
+        this.coachVoice.speak(spokenText, priority);
+      }
+    };
+    this.riftCombat.onPlayerDamaged = () => {
+      this.triggerWallHitFlash();
+      this.rig.pulseHaptic('left', 0.75, 110);
+      this.rig.pulseHaptic('right', 0.75, 110);
+    };
   }
 
   private handleObstacleOutcome(outcome: ObstacleOutcome, spawnPopup: boolean): void {
@@ -509,6 +585,24 @@ class PulseBoxXrApp {
         targetPos = activeMitt.position;
         if (this.joycon.smartAngleAssist && activeMitt.hand === ev.side) {
           chosenType = activeMitt.punchType;
+        }
+      }
+      this.rig.triggerDesktopPunch(ev.side, chosenType, false, targetPos, ev.mappedSpeedMps);
+      return;
+    }
+
+    if (getRoutineMode(this.selectedRoutine) === 'rift-combat') {
+      const target = this.riftCombat.getPrimaryStrikeTarget(ev.side, ev.strictAngleClassified);
+      let chosenType: PunchType = ev.strictAngleClassified;
+      let targetPos: THREE.Vector3 | undefined;
+      if (target) {
+        targetPos = target.position;
+        if (
+          this.joycon.smartAngleAssist &&
+          (target.hand === 'either' || target.hand === ev.side) &&
+          target.punchType !== 'any'
+        ) {
+          chosenType = target.punchType;
         }
       }
       this.rig.triggerDesktopPunch(ev.side, chosenType, false, targetPos, ev.mappedSpeedMps);
@@ -616,11 +710,15 @@ class PulseBoxXrApp {
   }
 
   private syncModeTabsUi(): void {
+    const isRunway = this.selectedMode === 'runway';
     const isMitt = this.selectedMode === 'mitt-drill';
-    this.tabModeRunway.classList.toggle('active', !isMitt);
-    this.tabModeRunway.setAttribute('aria-selected', String(!isMitt));
+    const isRift = this.selectedMode === 'rift-combat';
+    this.tabModeRunway.classList.toggle('active', isRunway);
+    this.tabModeRunway.setAttribute('aria-selected', String(isRunway));
     this.tabModeMitt.classList.toggle('active-mitt', isMitt);
     this.tabModeMitt.setAttribute('aria-selected', String(isMitt));
+    this.tabModeRift.classList.toggle('active-rift', isRift);
+    this.tabModeRift.setAttribute('aria-selected', String(isRift));
   }
 
   private renderRoutineSelector(): void {
@@ -678,6 +776,18 @@ class PulseBoxXrApp {
               ? 'PRO'
               : 'VISUAL';
       this.elSelectedBpmTag.textContent = `MITTS · ${dur} · ${styleLabel}`;
+      return;
+    }
+    if (getRoutineMode(r) === 'rift-combat' && r.riftConfig) {
+      const styleLabel =
+        r.riftConfig.style === 'boss'
+          ? 'BOSS RAID'
+          : r.riftConfig.style === 'citadel'
+            ? 'GAUNTLET'
+            : r.riftConfig.style === 'endless'
+              ? 'SURVIVAL'
+              : 'SKIRMISH';
+      this.elSelectedBpmTag.textContent = `RIFT · ${dur} · ${styleLabel}`;
       return;
     }
     this.elSelectedBpmTag.textContent = `${r.bpm} BPM · ${dur}`;
@@ -949,6 +1059,7 @@ class PulseBoxXrApp {
       this.activeSouthpaw = mode === 'southpaw';
       this.coachAvatar.setStance(this.activeSouthpaw);
       this.mittDrill.setSouthpaw(this.activeSouthpaw);
+      this.riftCombat.setSouthpaw(this.activeSouthpaw);
       this.refreshWorkoutOptionsUi();
     };
     this.optStanceOrthodox.addEventListener('click', () => setStanceMode('orthodox'));
@@ -957,6 +1068,7 @@ class PulseBoxXrApp {
 
     this.tabModeRunway.addEventListener('click', () => this.setMode('runway'));
     this.tabModeMitt.addEventListener('click', () => this.setMode('mitt-drill'));
+    this.tabModeRift.addEventListener('click', () => this.setMode('rift-combat'));
 
     const setArenaTheme = (theme: ArenaTheme) => {
       this.workoutOptions.arenaTheme = theme;
@@ -967,29 +1079,34 @@ class PulseBoxXrApp {
     this.optThemeMidnight.addEventListener('click', () => setArenaTheme('midnight'));
     this.optThemeRooftop.addEventListener('click', () => setArenaTheme('rooftop'));
     this.optThemeChampionship.addEventListener('click', () => setArenaTheme('championship'));
+    this.optThemeRift.addEventListener('click', () => setArenaTheme('rift'));
 
     this.optAssistSquats.addEventListener('click', () => {
       this.workoutOptions.allowSquats = !this.workoutOptions.allowSquats;
       saveWorkoutOptions(this.workoutOptions);
       this.mittDrill.updateOptions(this.workoutOptions);
+      this.riftCombat.updateOptions(this.workoutOptions);
       this.refreshWorkoutOptionsUi();
     });
     this.optAssistSlips.addEventListener('click', () => {
       this.workoutOptions.allowSlips = !this.workoutOptions.allowSlips;
       saveWorkoutOptions(this.workoutOptions);
       this.mittDrill.updateOptions(this.workoutOptions);
+      this.riftCombat.updateOptions(this.workoutOptions);
       this.refreshWorkoutOptionsUi();
     });
     this.optAssistBody.addEventListener('click', () => {
       this.workoutOptions.allowBodyShots = !this.workoutOptions.allowBodyShots;
       saveWorkoutOptions(this.workoutOptions);
       this.mittDrill.updateOptions(this.workoutOptions);
+      this.riftCombat.updateOptions(this.workoutOptions);
       this.refreshWorkoutOptionsUi();
     });
     this.optSitFit.addEventListener('click', () => {
       this.workoutOptions.sitFitMode = !this.workoutOptions.sitFitMode;
       saveWorkoutOptions(this.workoutOptions);
       this.mittDrill.updateOptions(this.workoutOptions);
+      this.riftCombat.updateOptions(this.workoutOptions);
       this.refreshWorkoutOptionsUi();
     });
 
@@ -1086,6 +1203,12 @@ class PulseBoxXrApp {
       return;
     }
 
+    if (getRoutineMode(this.selectedRoutine) === 'rift-combat') {
+      const target = this.riftCombat.getPrimaryStrikeTarget(side, punchType);
+      this.rig.triggerDesktopPunch(side, punchType, false, target?.position);
+      return;
+    }
+
     let bestTargetPos: THREE.Vector3 | undefined;
     let bestDist = Infinity;
 
@@ -1136,6 +1259,7 @@ class PulseBoxXrApp {
     this.optThemeMidnight.classList.toggle('active', o.arenaTheme === 'midnight');
     this.optThemeRooftop.classList.toggle('active', o.arenaTheme === 'rooftop');
     this.optThemeChampionship.classList.toggle('active', o.arenaTheme === 'championship');
+    this.optThemeRift.classList.toggle('active', o.arenaTheme === 'rift');
   }
 
   private renderProgressUi(): void {
@@ -1296,14 +1420,22 @@ class PulseBoxXrApp {
     this.coachVoice.cancel();
     this.targetManager.clearAll();
     this.mittDrill.reset();
+    this.riftCombat.reset();
     this.autoPunchedTargetIds.clear();
     this.autoPunchedMittIds.clear();
+    this.autoPunchedRiftIds.clear();
     this.lastAutoMittId = -1;
     this.autoMittReactTimer = 0;
     this.lastMittStepsKey = '';
+    this.lastAutoRiftId = -1;
+    this.autoRiftReactTimer = 0;
+    this.autoRiftAltHand = 'left';
+    this.riftKOs = 0;
     this.rig.setAutoDodge(false, 0);
 
-    const isMitt = getRoutineMode(this.selectedRoutine) === 'mitt-drill';
+    const mode = getRoutineMode(this.selectedRoutine);
+    const isMitt = mode === 'mitt-drill';
+    const isRift = mode === 'rift-combat';
 
     this.stats = this.createEmptyStats(this.selectedRoutine);
     this.activeSteps = [...this.selectedRoutine.steps];
@@ -1342,6 +1474,7 @@ class PulseBoxXrApp {
     this.elCoachingHud.classList.add('hidden');
     this.elCoachSummaryModal.classList.add('hidden');
     this.elMittComboStrip.classList.add('hidden');
+    this.elRiftHud.classList.add('hidden');
     this.elLiveMetrics.classList.remove('hidden');
     this.elDesktopBar.classList.toggle('hidden', this.rig.isInXr());
     this.btnStatsModal.classList.add('hidden');
@@ -1349,24 +1482,38 @@ class PulseBoxXrApp {
     this.btnPauseRound.classList.remove('hidden');
     this.btnStopRound.classList.remove('hidden');
 
-    if (isMitt) {
-      this.coachAvatar.setPlacement(
-        'mitts',
-        this.rig.head.calibratedHeight,
-        this.rig.head.calibratedCenterX,
-        this.rig.head.calibratedCenterZ
-      );
-      this.coachAvatar.setMittMode(true);
-      this.coachAvatar.setMittHold(null);
-      this.coachAvatar.clearCounterSwing();
-      this.coachAvatar.setHighlightColor(0xeab308);
-    } else {
+    if (isRift) {
+      if (this.savedArenaThemeBeforeRift === null) {
+        this.savedArenaThemeBeforeRift = this.workoutOptions.arenaTheme;
+      }
+      this.arena.setTheme('rift');
       this.coachAvatar.setMittMode(false);
-      this.coachAvatar.setPlacement('side', this.rig.head.calibratedHeight);
-      this.coachAvatar.setHighlightColor(0x38bdf8);
-      this.coachAvatar.playDemo('idle');
+      this.coachAvatar.setEnabled(false);
+    } else {
+      if (this.savedArenaThemeBeforeRift !== null) {
+        this.arena.setTheme(this.savedArenaThemeBeforeRift);
+        this.savedArenaThemeBeforeRift = null;
+      }
+      this.coachAvatar.setEnabled(true);
+      if (isMitt) {
+        this.coachAvatar.setPlacement(
+          'mitts',
+          this.rig.head.calibratedHeight,
+          this.rig.head.calibratedCenterX,
+          this.rig.head.calibratedCenterZ
+        );
+        this.coachAvatar.setMittMode(true);
+        this.coachAvatar.setMittHold(null);
+        this.coachAvatar.clearCounterSwing();
+        this.coachAvatar.setHighlightColor(0xeab308);
+      } else {
+        this.coachAvatar.setMittMode(false);
+        this.coachAvatar.setPlacement('side', this.rig.head.calibratedHeight);
+        this.coachAvatar.setHighlightColor(0x38bdf8);
+        this.coachAvatar.playDemo('idle');
+      }
+      this.coachAvatar.setStance(this.activeSouthpaw);
     }
-    this.coachAvatar.setStance(this.activeSouthpaw);
 
     this.refreshJoyConUiBadges();
     this.refreshHudDom();
@@ -1388,10 +1535,13 @@ class PulseBoxXrApp {
     this.rig.setAutoDodge(false, 0);
     this.btnPauseRound.textContent = 'Resume';
     this.elCenterCallout.classList.add('hidden');
-    const isMitt = getRoutineMode(this.selectedRoutine) === 'mitt-drill';
-    this.elPauseRoutineSub.textContent = isMitt
-      ? `${this.selectedRoutine.name} · Live Mitt Drill`
-      : `${this.selectedRoutine.name} · ${this.selectedRoutine.bpm} BPM`;
+    const mode = getRoutineMode(this.selectedRoutine);
+    this.elPauseRoutineSub.textContent =
+      mode === 'rift-combat'
+        ? `${this.selectedRoutine.name} · Rift Combat`
+        : mode === 'mitt-drill'
+          ? `${this.selectedRoutine.name} · Live Mitt Drill`
+          : `${this.selectedRoutine.name} · ${this.selectedRoutine.bpm} BPM`;
     if (!this.rig.isInXr()) {
       this.elPauseModal.classList.remove('hidden');
     }
@@ -1406,18 +1556,27 @@ class PulseBoxXrApp {
   }
 
   private finishWorkout(): void {
-    const wasMitt = getRoutineMode(this.selectedRoutine) === 'mitt-drill';
+    const mode = getRoutineMode(this.selectedRoutine);
+    const wasMitt = mode === 'mitt-drill';
+    const wasRift = mode === 'rift-combat';
     this.phase = 'summary';
     this.targetManager.clearAll();
     this.mittDrill.reset();
+    if (wasRift) {
+      this.riftKOs = Math.max(this.riftKOs, this.riftCombat.getKos());
+    }
+    this.riftCombat.reset();
     this.rig.setAutoDodge(false, 0);
     if (wasMitt) {
       this.coachAvatar.setMittMode(false);
       this.coachAvatar.setPlacement('center', this.rig.head.calibratedHeight);
     }
-    this.coachAvatar.triggerCelebration('victory');
+    if (!wasRift) {
+      this.coachAvatar.setEnabled(true);
+      this.coachAvatar.triggerCelebration('victory');
+    }
     this.audio.playRingBell(3);
-    this.coachVoice.speak('Round complete! Great work!', true);
+    this.coachVoice.speak(wasRift ? 'Battle complete! Great fight!' : 'Round complete! Great work!', true);
 
     this.progressSnapshot = recordCompletedWorkout(this.stats);
     this.renderProgressUi();
@@ -1425,6 +1584,7 @@ class PulseBoxXrApp {
     this.elDesktopBar.classList.add('hidden');
     this.elPauseModal.classList.add('hidden');
     this.elMittComboStrip.classList.add('hidden');
+    this.elRiftHud.classList.add('hidden');
     this.btnPauseRound.textContent = 'Pause';
     this.btnPauseRound.classList.add('hidden');
     this.btnStopRound.classList.add('hidden');
@@ -1436,9 +1596,11 @@ class PulseBoxXrApp {
         ? Math.round((this.stats.targetsHit / this.stats.targetsTotal) * 100)
         : 100;
 
-    document.getElementById('summary-routine-name')!.textContent = wasMitt
-      ? `${this.selectedRoutine.name} · Live Mitt Drill`
-      : `${this.selectedRoutine.name} · ${this.selectedRoutine.bpm} BPM`;
+    document.getElementById('summary-routine-name')!.textContent = wasRift
+      ? `${this.selectedRoutine.name} · Rift Combat · ${this.riftKOs} KOs`
+      : wasMitt
+        ? `${this.selectedRoutine.name} · Live Mitt Drill`
+        : `${this.selectedRoutine.name} · ${this.selectedRoutine.bpm} BPM`;
     document.getElementById('sum-score')!.textContent = this.stats.score.toLocaleString();
     document.getElementById('sum-accuracy')!.textContent =
       `${acc}% (${this.stats.targetsHit}/${this.stats.targetsTotal})`;
@@ -1457,6 +1619,12 @@ class PulseBoxXrApp {
     this.phase = 'lobby';
     this.targetManager.clearAll();
     this.mittDrill.reset();
+    this.riftCombat.reset();
+    if (this.savedArenaThemeBeforeRift !== null) {
+      this.arena.setTheme(this.savedArenaThemeBeforeRift);
+      this.savedArenaThemeBeforeRift = null;
+    }
+    this.coachAvatar.setEnabled(true);
     this.coachAvatar.setMittMode(false);
     this.coachVoice.cancel();
     this.elSummaryModal.classList.add('hidden');
@@ -1465,6 +1633,7 @@ class PulseBoxXrApp {
     this.elCoachingHud.classList.add('hidden');
     this.elCoachSummaryModal.classList.add('hidden');
     this.elMittComboStrip.classList.add('hidden');
+    this.elRiftHud.classList.add('hidden');
     this.elLiveMetrics.classList.add('hidden');
     this.elDesktopBar.classList.add('hidden');
     this.btnPauseRound.textContent = 'Pause';
@@ -1485,6 +1654,12 @@ class PulseBoxXrApp {
     this.coachVoice.cancel();
     this.targetManager.clearAll();
     this.mittDrill.reset();
+    this.riftCombat.reset();
+    if (this.savedArenaThemeBeforeRift !== null) {
+      this.arena.setTheme(this.savedArenaThemeBeforeRift);
+      this.savedArenaThemeBeforeRift = null;
+    }
+    this.coachAvatar.setEnabled(true);
     this.coachAvatar.setMittMode(false);
     this.rig.setAutoDodge(false, 0);
 
@@ -1888,13 +2063,22 @@ class PulseBoxXrApp {
         this.audio.playRingBell(1);
         this.showTransientCallout('BOX!', 0.85);
         this.coachVoice.speak('Box!', true);
-        if (getRoutineMode(this.selectedRoutine) === 'mitt-drill' && this.selectedRoutine.mittConfig) {
+        const startMode = getRoutineMode(this.selectedRoutine);
+        if (startMode === 'mitt-drill' && this.selectedRoutine.mittConfig) {
           this.mittDrill.start(
             this.selectedRoutine.mittConfig,
             this.workoutOptions,
             this.activeSouthpaw
           );
           this.refreshMittComboStrip();
+        } else if (startMode === 'rift-combat' && this.selectedRoutine.riftConfig) {
+          this.riftCombat.start(
+            this.selectedRoutine.riftConfig,
+            this.workoutOptions,
+            this.activeSouthpaw,
+            this.rig.head
+          );
+          this.refreshRiftHud();
         }
       }
       this.arena.updateBeatPulse((nowSec * 2) % 1, 1);
@@ -1960,7 +2144,9 @@ class PulseBoxXrApp {
 
   private updatePlaying(dt: number): void {
     const routine = this.selectedRoutine;
-    const isMitt = getRoutineMode(routine) === 'mitt-drill';
+    const mode = getRoutineMode(routine);
+    const isMitt = mode === 'mitt-drill';
+    const isRift = mode === 'rift-combat';
     this.stats.elapsedSeconds += dt;
 
     this.stats.kcalBurned += (routine.estimatedKcalPerMin / 60) * dt * 0.42;
@@ -1973,6 +2159,7 @@ class PulseBoxXrApp {
       this.activeSouthpaw = !this.activeSouthpaw;
       this.coachAvatar.setStance(this.activeSouthpaw);
       this.mittDrill.setSouthpaw(this.activeSouthpaw);
+      this.riftCombat.setSouthpaw(this.activeSouthpaw);
       const nextLabel = this.activeSouthpaw ? 'SOUTHPAW' : 'ORTHODOX';
       this.stats.currentCallout = `SWITCH STANCE · ${nextLabel}`;
       this.showTransientCallout(`SWITCH STANCE · ${nextLabel}`, 2.1);
@@ -1996,7 +2183,7 @@ class PulseBoxXrApp {
     const songBeat = this.stats.elapsedSeconds * beatsPerSec;
     const beatPhase = songBeat % 1;
 
-    this.audio.updateBeatGroove(songBeat, isMitt ? 'gym' : 'hiit');
+    this.audio.updateBeatGroove(songBeat, isRift ? 'rift' : isMitt ? 'gym' : 'hiit');
     this.arena.updateBeatPulse(beatPhase, this.stats.multiplier);
 
     if (isMitt) {
@@ -2006,6 +2193,23 @@ class PulseBoxXrApp {
       }
       this.refreshHudDom();
       if (routine.durationSeconds > 0 && this.stats.elapsedSeconds >= routine.durationSeconds) {
+        this.finishWorkout();
+      }
+      return;
+    }
+
+    if (isRift) {
+      if (this.rig.autoCoachEnabled && !this.rig.isInXr()) {
+        this.runRiftAutoCoach(dt);
+      }
+      this.riftCombat.update(dt, this.rig.gloves, this.rig.head, this.stats.combo);
+      this.targetManager.update(dt, this.stats.elapsedSeconds, this.rig.gloves, this.rig.head);
+      this.refreshRiftHud();
+      this.refreshHudDom();
+      if (
+        this.riftCombat.isBossDefeatedVictory() ||
+        (routine.durationSeconds > 0 && this.stats.elapsedSeconds >= routine.durationSeconds)
+      ) {
         this.finishWorkout();
       }
       return;
@@ -2152,6 +2356,91 @@ class PulseBoxXrApp {
       this.autoPunchedMittIds.add(activeMitt.id);
       this.rig.triggerDesktopPunch(activeMitt.hand, activeMitt.punchType, false, activeMitt.position);
     }
+  }
+
+  private runRiftAutoCoach(dt: number): void {
+    const dodge = this.riftCombat.getActiveDodgeType();
+    this.rig.setAutoDodge(
+      dodge === 'duck',
+      dodge === 'slip-left' ? -1 : dodge === 'slip-right' ? 1 : 0
+    );
+
+    const target = this.riftCombat.getPrimaryStrikeTarget();
+    if (!target) return;
+
+    if (target.kind === 'projectile') {
+      if (target.position.z >= -1.15 && !this.autoPunchedRiftIds.has(target.id)) {
+        this.autoPunchedRiftIds.add(target.id);
+        const hand: HandSide = target.hand === 'right' ? 'right' : 'left';
+        this.rig.triggerDesktopPunch(hand, 'straight', false, target.position);
+      }
+      return;
+    }
+
+    if (target.kind === 'stagger-core') {
+      this.autoRiftReactTimer -= dt;
+      if (this.autoRiftReactTimer <= 0) {
+        this.autoRiftReactTimer = 0.18;
+        const hand = this.autoRiftAltHand;
+        this.autoRiftAltHand = hand === 'left' ? 'right' : 'left';
+        this.rig.triggerDesktopPunch(hand, 'straight', false, target.position);
+      }
+      return;
+    }
+
+    if (this.autoPunchedRiftIds.has(target.id)) return;
+    if (target.id !== this.lastAutoRiftId) {
+      this.lastAutoRiftId = target.id;
+      this.autoRiftReactTimer = 0.26;
+    }
+
+    this.autoRiftReactTimer -= dt;
+    if (this.autoRiftReactTimer <= 0) {
+      this.autoPunchedRiftIds.add(target.id);
+      const hand: HandSide = target.hand === 'right' ? 'right' : 'left';
+      const punchType = target.punchType === 'any' ? 'straight' : target.punchType;
+      this.rig.triggerDesktopPunch(hand, punchType, false, target.position);
+    }
+  }
+
+  private refreshRiftHud(): void {
+    const hud = this.riftCombat.getHudState();
+    this.elRiftHud.classList.toggle('hidden', !hud.visible);
+    if (!hud.visible) return;
+
+    this.elRiftEnemyName.textContent = hud.enemyName;
+    this.elRiftEnemyBadge.textContent = hud.enemyBadge;
+    this.elRiftEnemyBadge.className = `rift-badge${
+      hud.enemyBadge === 'K.O.!'
+        ? ' ko'
+        : hud.staggerFrac > 0
+          ? ' stagger'
+          : ''
+    }`;
+
+    this.elRiftKoCount.textContent = `${hud.kos} KO`;
+    this.elRiftShieldPill.textContent = hud.secondWindActive
+      ? 'SECOND WIND'
+      : `SHIELD ${hud.shieldPct}%`;
+    this.elRiftShieldPill.className = `rift-shield-pill${
+      hud.secondWindActive || hud.shieldPct <= 30 ? ' low' : ''
+    }`;
+
+    const hpPct = Math.round(Math.max(0, Math.min(1, hud.hp / Math.max(1, hud.maxHp))) * 100);
+    this.elRiftHpFill.style.width = `${hpPct}%`;
+    this.elRiftHpFill.className = `rift-hp-fill${hud.staggerFrac > 0 ? ' stagger' : ''}`;
+    this.elRiftHpText.textContent = `${hud.hp}/${hud.maxHp}`;
+
+    if (hud.staggerFrac > 0) {
+      this.elRiftArmorPips.textContent = 'STAGGERED!';
+    } else if (hud.maxArmorPips > 0) {
+      const filled = Math.max(0, Math.min(hud.maxArmorPips, hud.armorPips));
+      const empty = Math.max(0, hud.maxArmorPips - filled);
+      this.elRiftArmorPips.textContent = `ARMOR ${'◆'.repeat(filled)}${'◇'.repeat(empty)}`;
+    } else {
+      this.elRiftArmorPips.textContent = `WAVE ${hud.waveNumber}`;
+    }
+    this.elRiftActionHint.textContent = hud.actionHint;
   }
 
   private refreshMittComboStrip(): void {

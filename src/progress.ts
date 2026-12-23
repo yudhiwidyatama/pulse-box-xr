@@ -170,7 +170,9 @@ export function loadWorkoutOptions(): WorkoutOptions {
       sitFitMode: Boolean(parsed.sitFitMode),
       voiceCoach: parsed.voiceCoach !== false,
       arenaTheme:
-        parsed.arenaTheme === 'rooftop' || parsed.arenaTheme === 'championship'
+        parsed.arenaTheme === 'rooftop' ||
+        parsed.arenaTheme === 'championship' ||
+        parsed.arenaTheme === 'rift'
           ? parsed.arenaTheme
           : 'midnight',
     };
