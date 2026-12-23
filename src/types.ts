@@ -70,6 +70,20 @@ export interface ObstacleSpawnStep {
 
 export type RoutineStep = TargetSpawnStep | ObstacleSpawnStep;
 
+export type WorkoutMode = 'runway' | 'mitt-drill';
+
+export type MittStyle = 'visual' | 'pro' | 'blind' | 'burnout';
+
+export interface MittDrillConfig {
+  style: MittStyle;
+  reactionWindowSec: number;
+  dodgeTelegraphSec: number;
+  comboRestSec: number;
+  blindCallout: boolean;
+  enableCounterSwings: boolean;
+  speedRamp: boolean;
+}
+
 export interface WorkoutRoutine {
   id: string;
   name: string;
@@ -81,6 +95,8 @@ export interface WorkoutRoutine {
   estimatedKcalPerMin: number;
   steps: RoutineStep[];
   endless?: boolean;
+  mode?: WorkoutMode;
+  mittConfig?: MittDrillConfig;
 }
 
 export interface GloveState {

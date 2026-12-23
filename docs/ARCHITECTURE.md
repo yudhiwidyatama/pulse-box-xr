@@ -22,6 +22,7 @@ flowchart TD
     Main --> Targets["targets.ts (TargetAndObstacleManager)"]
     Main --> Routines["routines.ts (Choreography & Filters)"]
     Main --> Coach3D["coachAvatar.ts (BoxingCoachAvatar)"]
+    Main --> Mitt["mittDrill.ts (MittDrillManager)"]
     Main --> Drill["coachingDrill.ts (Graded Drill Engine)"]
     Main --> Audio["audio.ts (WorkoutAudioEngine)"]
     Main --> Voice["coachVoice.ts (CoachVoice)"]
@@ -34,12 +35,12 @@ flowchart TD
 ## 3. Repository & Module Map
 
 ### Entry & Styling
-- **[index.html](file:///home/antigravity/pulse-box-xr/index.html)** (~445 lines) — Application shell: 3D canvas container, simulated desktop MR backdrop, single-line top telemetry bar (`#hud-topbar`), 2×2 lobby drawer (`#lobby-panel`), Joy-Con Motion Studio modal (`#joycon-modal`), live Coaching Drill card (`#coaching-hud`), Coach Summary modal (`#coach-summary-modal`), Workout Summary modal (`#summary-modal`), and desktop/touch strike pad footer.
-- **[src/style.css](file:///home/antigravity/pulse-box-xr/src/style.css)** (~1363 lines) — Responsive dark obsidian/slate theme with CSS variables, 2×2 routine grid, stance/assist pills, 7-day streak stamps, mission chips, grade badges (`S`/`A`/`B`/`C`), and mobile breakpoints.
+- **[index.html](file:///home/antigravity/pulse-box-xr/index.html)** (~445 lines) — Application shell: 3D canvas container, simulated desktop MR backdrop, single-line top telemetry bar (`#hud-topbar`), compact top-center `#mitt-combo-strip`, lobby drawer (`#lobby-panel`) with **Rhythm Runway / Live Mitt Drills** tabs and 2×2 routine grid, Joy-Con Motion Studio modal (`#joycon-modal`), live Coaching Drill card (`#coaching-hud`), Coach Summary modal (`#coach-summary-modal`), Workout Summary modal (`#summary-modal`), and desktop/touch strike pad footer.
+- **[src/style.css](file:///home/antigravity/pulse-box-xr/src/style.css)** (~1363 lines) — Responsive dark obsidian/slate theme with CSS variables, mode tabs, 2×2 routine grid, live mitt combo pills/timer bar, stance/assist pills, 7-day streak stamps, mission chips, grade badges (`S`/`A`/`B`/`C`), and mobile breakpoints.
 
 ### Core Orchestration & Types
-- **[src/main.ts](file:///home/antigravity/pulse-box-xr/src/main.ts)** (~1609 lines) — `PulseBoxXrApp`: initializes Three.js scene/renderer, binds DOM & Joy-Con & XR callbacks, manages `GamePhase` (`lobby`, `countdown`, `playing`, `coaching`, `paused`, `summary`), drives the main `requestAnimationFrame` / XR animation loop, runs AI Auto-Coach, dispatches throttled voice feedback, and updates 3D pointer raycasting.
-- **[src/types.ts](file:///home/antigravity/pulse-box-xr/src/types.ts)** (~132 lines) — Shared TypeScript interfaces and union types (`HandSide`, `PunchType`, `ObstacleType`, `EnvironmentMode`, `GamePhase`, `StanceMode`, `WorkoutOptions`, `HitJudgment`, `RoutineStep`, `WorkoutRoutine`, `GloveState`, `HeadPose`, `PunchResult`, `SessionStats`).
+- **[src/main.ts](file:///home/antigravity/pulse-box-xr/src/main.ts)** (~1609 lines) — `PulseBoxXrApp`: initializes Three.js scene/renderer, binds DOM & Joy-Con & XR callbacks, manages `GamePhase` (`lobby`, `countdown`, `playing`, `coaching`, `paused`, `summary`), drives the main `requestAnimationFrame` / XR animation loop (including two-phase Live Mitt Drill sync), runs AI Auto-Coach, dispatches throttled voice feedback, and updates 3D pointer raycasting.
+- **[src/types.ts](file:///home/antigravity/pulse-box-xr/src/types.ts)** (~132 lines) — Shared TypeScript interfaces and union types (`HandSide`, `PunchType`, `ObstacleType`, `EnvironmentMode`, `GamePhase`, `StanceMode`, `WorkoutMode`, `MittStyle`, `MittDrillConfig`, `WorkoutOptions`, `HitJudgment`, `RoutineStep`, `WorkoutRoutine`, `GloveState`, `HeadPose`, `PunchResult`, `SessionStats`).
 
 ### XR, Input & Environment
 - **[src/xrRig.ts](file:///home/antigravity/pulse-box-xr/src/xrRig.ts)** (~979 lines) — `QuestBoxingRig`:
@@ -57,22 +58,25 @@ flowchart TD
 ### Gameplay, Choreography & 3D HUD
 - **[src/targets.ts](file:///home/antigravity/pulse-box-xr/src/targets.ts)** (~1003 lines) — `TargetAndObstacleManager`:
   - Spawns directional pads (bullseye mitts, angled hook shields, upward-angled uppercut pads, gold power pads) and squat/slip walls.
-  - Performs swept segment-to-sphere collision, directional velocity dot-product validation, judgment scoring, and shatter/sparkle particle effects.
-- **[src/routines.ts](file:///home/antigravity/pulse-box-xr/src/routines.ts)** (~452 lines) — `COMBO_LIBRARY`, `WORKOUT_ROUTINES`, `assembleSequence`, `generateEndlessPhrase`, and `transformStepForWorkout`:
-  - Loops combo phrases to fill each routine's `durationSeconds`.
+  - Performs swept segment-to-sphere collision, directional velocity dot-product validation, judgment scoring, and reusable shatter/sparkle particle effects (`triggerHitEffects`, `spawnFloatingLabel`).
+- **[src/routines.ts](file:///home/antigravity/pulse-box-xr/src/routines.ts)** (~452 lines) — `COMBO_LIBRARY`, `WORKOUT_ROUTINES`, `getRoutineMode`, `assembleSequence`, `generateEndlessPhrase`, and `transformStepForWorkout`:
+  - Defines 4 Rhythm Runway routines plus 4 Live Mitt Drill routines (`Pad Work 101`, `Pro Mitt Combos`, `Blind Callout IQ`, `Coach Burnout`).
+  - Loops combo phrases to fill each runway routine's `durationSeconds`.
   - Applies Southpaw mirroring (`hand`, `3 - lane`, slip walls, callout text) and Action Assist / Sit Fit filtering at spawn time.
 - **[src/spatialHud.ts](file:///home/antigravity/pulse-box-xr/src/spatialHud.ts)** (~330 lines) — `SpatialHud`:
   - World-space 3D canvas scoreboard showing score, streak/multiplier, timer, calories, stance, `SIT FIT` tag, streak days, and head stance.
   - Interactive 3D XR menu buttons with `raycastButtons()` and `setHoveredButtons()` hover feedback.
 
 ### Stylised 3D Coach, Audio & Progression
-- **[src/coachAvatar.ts](file:///home/antigravity/pulse-box-xr/src/coachAvatar.ts)** (~474 lines) — `BoxingCoachAvatar`:
-  - Procedural articulated 3D coach with inverse-kinematic elbow/knee placement, glowing visor/emblem, and mirror-coded gloves.
-  - Supports `side` (rhythm accompaniment) and `center` (Coaching Drill) placements plus animated demos for all punches and dodges.
+- **[src/coachAvatar.ts](file:///home/antigravity/pulse-box-xr/src/coachAvatar.ts)** — `BoxingCoachAvatar`:
+  - Procedural articulated 3D coach with inverse-kinematic elbow/knee placement, glowing visor/emblem, mirror-coded gloves, and attachable 3D focus mitts with spring hit recoil and telegraphed counter-swing visuals (duck noodle bar & slip lane beam).
+  - Supports `side` (rhythm accompaniment), `center` (Coaching Drill), and `mitts` (close-range Live Mitt Drills) placements plus animated demos for all punches and dodges.
+- **[src/mittDrill.ts](file:///home/antigravity/pulse-box-xr/src/mittDrill.ts)** — `MittDrillManager`:
+  - Live player-paced pad-work engine with 12 stance-relative combos (`1`–`6`), Blind Callout IQ neutral mode, speed ramping, two-phase world-position collision sync, anti-double-hit rearm locks, and counter-swing apex grace windows that upgrade the next punch to a Gold Counter Mitt.
 - **[src/coachingDrill.ts](file:///home/antigravity/pulse-box-xr/src/coachingDrill.ts)** (~231 lines) — `buildCoachDrillSequence`, `classifyPunchDirection`, `gradeCoachPunch`, `stepToCoachMove`:
   - Generates stance- and assist-aware drill steps and grades player punches (`S` / `A` / `B` / `C`) by hand, direction vector, and speed.
-- **[src/audio.ts](file:///home/antigravity/pulse-box-xr/src/audio.ts)** (~307 lines) — `WorkoutAudioEngine`:
-  - Beat-synced WebAudio synthesizer (kick, snare, hi-hat, bassline), velocity-scaled leather mitt impact SFX, dodge chimes, and metallic ring bells.
+- **[src/audio.ts](file:///home/antigravity/pulse-box-xr/src/audio.ts)** — `WorkoutAudioEngine`:
+  - Beat-synced WebAudio synthesizer (`hiit` / softer `gym` groove styles), velocity-scaled leather mitt impact SFX, mitt pop snaps, counter-swing whooshes, dodge chimes, and metallic ring bells.
 - **[src/coachVoice.ts](file:///home/antigravity/pulse-box-xr/src/coachVoice.ts)** (~188 lines) — `CoachVoice`:
   - Web Speech API wrapper with `voiceschanged` caching, user-gesture `unlock()`, `resume()`, and post-`cancel()` dispatch delay for Chromium compatibility.
 - **[src/progress.ts](file:///home/antigravity/pulse-box-xr/src/progress.ts)** (~259 lines) — `localStorage` persistence for `WorkoutOptions`, 7-day calendar stamps, consecutive day streak, daily missions, and lifetime workout stats.

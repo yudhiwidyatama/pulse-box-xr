@@ -300,11 +300,11 @@ body {
   backdrop-filter: blur(18px);
   border: 1px solid var(--border-subtle);
   border-radius: 14px;
-  padding: 0.62rem 0.92rem;
+  padding: 0.5rem 0.88rem;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
-  gap: 0.36rem;
+  gap: 0.28rem;
 }
 
 .eyebrow {
@@ -352,6 +352,50 @@ body {
   font-family: var(--font-mono);
   font-size: 0.68rem;
   color: var(--rear-vermilion-bright);
+}
+
+.mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.28rem;
+  margin-bottom: 0.24rem;
+  padding: 0.12rem;
+  background: hsla(218, 28%, 8%, 0.72);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.mode-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.46rem;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.mode-tab:hover {
+  color: var(--text-primary);
+}
+
+.mode-tab.active {
+  background: hsla(199, 89%, 49%, 0.18);
+  color: var(--lead-cyan-bright);
+  border-color: hsla(199, 89%, 56%, 0.48);
+}
+
+.mode-tab.active-mitt {
+  background: hsla(45, 93%, 52%, 0.18);
+  color: var(--power-gold);
+  border-color: hsla(45, 93%, 52%, 0.5);
 }
 
 .routine-list {
@@ -513,10 +557,10 @@ body {
 
 .guide-strip {
   border-top: 1px solid var(--border-subtle);
-  padding-top: 0.75rem;
+  padding-top: 0.46rem;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.28rem;
 }
 
 .glove-legend {
@@ -1647,3 +1691,141 @@ body {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* Live Mitt Drill Top-Center Combo Strip */
+.mitt-combo-strip {
+  position: fixed;
+  top: 3.6rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  min-width: min(360px, calc(100vw - 2rem));
+  max-width: min(680px, calc(100vw - 2rem));
+  padding: 0.36rem 0.62rem 0.32rem;
+  border-radius: 10px;
+  background: hsla(218, 28%, 8%, 0.84);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.mitt-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.mitt-phase-pill {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 0.16rem 0.46rem;
+  border-radius: 5px;
+  background: hsla(199, 89%, 49%, 0.2);
+  color: var(--lead-cyan-bright);
+  border: 1px solid hsla(199, 89%, 56%, 0.45);
+  white-space: nowrap;
+}
+
+.mitt-phase-pill.phase-dodge {
+  background: hsla(38, 92%, 50%, 0.22);
+  color: hsl(42, 95%, 72%);
+  border-color: hsla(38, 92%, 54%, 0.55);
+}
+
+.mitt-phase-pill.phase-counter {
+  background: hsla(45, 93%, 52%, 0.24);
+  color: var(--power-gold);
+  border-color: hsla(45, 93%, 52%, 0.62);
+}
+
+.mitt-phase-pill.phase-clipped {
+  background: hsla(0, 84%, 56%, 0.24);
+  color: hsl(0, 86%, 76%);
+  border-color: hsla(0, 84%, 58%, 0.6);
+}
+
+.mitt-steps-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+}
+
+.mitt-step-pill {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.15rem 0.46rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: hsla(217, 22%, 15%, 0.78);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  transition: transform 100ms ease, background-color 100ms ease, border-color 100ms ease;
+}
+
+.mitt-step-pill.done {
+  opacity: 0.48;
+  text-decoration: line-through;
+  color: hsl(160, 72%, 68%);
+  border-color: hsla(160, 72%, 44%, 0.32);
+}
+
+.mitt-step-pill.active {
+  transform: scale(1.06);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  background: hsla(217, 28%, 22%, 0.94);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.mitt-step-pill.hand-left.active {
+  color: var(--lead-cyan-bright);
+  border-color: hsla(199, 89%, 56%, 0.68);
+  background: hsla(199, 89%, 49%, 0.22);
+}
+
+.mitt-step-pill.hand-right.active {
+  color: var(--rear-vermilion-bright);
+  border-color: hsla(22, 93%, 54%, 0.68);
+  background: hsla(22, 93%, 54%, 0.22);
+}
+
+.mitt-step-pill.dodge.active {
+  color: hsl(42, 95%, 74%);
+  border-color: hsla(38, 92%, 54%, 0.72);
+  background: hsla(38, 92%, 50%, 0.24);
+}
+
+.mitt-step-pill.power.active {
+  color: var(--power-gold);
+  border-color: hsla(45, 93%, 52%, 0.8);
+  background: hsla(45, 93%, 52%, 0.24);
+}
+
+.mitt-timer-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: hsla(217, 22%, 22%, 0.7);
+  overflow: hidden;
+}
+
+.mitt-timer-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--lead-cyan), var(--power-gold));
+  transform-origin: left center;
+  transition: width 40ms linear;
+}
+

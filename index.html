@@ -119,6 +119,17 @@
       <!-- Center Countdown / Live Callout Banner -->
       <div id="center-callout" class="center-callout hidden" aria-live="polite"></div>
 
+      <!-- Compact Top-Center Live Mitt Combo Strip (shown during Mitt Drills) -->
+      <div id="mitt-combo-strip" class="mitt-combo-strip hidden" aria-live="polite">
+        <div class="mitt-strip-head">
+          <span id="mitt-phase-pill" class="mitt-phase-pill">LISTEN</span>
+          <div id="mitt-steps-row" class="mitt-steps-row"></div>
+        </div>
+        <div class="mitt-timer-track">
+          <div id="mitt-timer-fill" class="mitt-timer-fill"></div>
+        </div>
+      </div>
+
       <!-- Lobby / Launch Drawer -->
       <main id="lobby-panel" class="lobby-panel" data-ui-interactive="true">
         <section class="lobby-card">
@@ -140,6 +151,10 @@
                   Coach Drill →
                 </button>
               </div>
+            </div>
+            <div class="mode-tabs" role="tablist" aria-label="Gameplay Mode">
+              <button id="tab-mode-runway" type="button" class="mode-tab active" role="tab" aria-selected="true">Rhythm Runway</button>
+              <button id="tab-mode-mitt" type="button" class="mode-tab" role="tab" aria-selected="false">Live Mitt Drills</button>
             </div>
             <div id="routine-list" class="routine-list" role="radiogroup" aria-label="Workout Routines"></div>
           </div>

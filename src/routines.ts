@@ -1,4 +1,4 @@
-import type { LaneIndex, RoutineStep, WorkoutOptions, WorkoutRoutine } from './types';
+import type { LaneIndex, RoutineStep, WorkoutMode, WorkoutOptions, WorkoutRoutine } from './types';
 
 interface ComboPhrase {
   callout: string;
@@ -357,7 +357,95 @@ export const WORKOUT_ROUTINES: WorkoutRoutine[] = [
     steps: [],
     endless: true,
   },
+  {
+    id: 'mitt-pad-101',
+    name: 'Pad Work 101',
+    subtitle: 'Coach holds color-coded focus mitts at range with crisp 1-2 combos and forgiving reaction windows.',
+    intensity: 'Warmup',
+    bpm: 112,
+    approachSpeed: 0,
+    durationSeconds: 90,
+    estimatedKcalPerMin: 9.8,
+    steps: [],
+    mode: 'mitt-drill',
+    mittConfig: {
+      style: 'visual',
+      reactionWindowSec: 2.25,
+      dodgeTelegraphSec: 1.25,
+      comboRestSec: 1.05,
+      blindCallout: false,
+      enableCounterSwings: true,
+      speedRamp: false,
+    },
+  },
+  {
+    id: 'mitt-pro-combos',
+    name: 'Pro Mitt Combos',
+    subtitle: 'Snap-paced pad work: head-body combos, coach hook/jab counter-swings, and gold counter mitts.',
+    intensity: 'Moderate',
+    bpm: 124,
+    approachSpeed: 0,
+    durationSeconds: 105,
+    estimatedKcalPerMin: 12.6,
+    steps: [],
+    mode: 'mitt-drill',
+    mittConfig: {
+      style: 'pro',
+      reactionWindowSec: 1.6,
+      dodgeTelegraphSec: 0.98,
+      comboRestSec: 0.72,
+      blindCallout: false,
+      enableCounterSwings: true,
+      speedRamp: true,
+    },
+  },
+  {
+    id: 'mitt-blind-iq',
+    name: 'Blind Callout IQ',
+    subtitle: 'Neutral leather mitts + spoken boxing numbers (1-2-3-Slip-2) to train real pad-work instincts.',
+    intensity: 'Moderate',
+    bpm: 118,
+    approachSpeed: 0,
+    durationSeconds: 95,
+    estimatedKcalPerMin: 11.4,
+    steps: [],
+    mode: 'mitt-drill',
+    mittConfig: {
+      style: 'blind',
+      reactionWindowSec: 1.95,
+      dodgeTelegraphSec: 1.1,
+      comboRestSec: 1.25,
+      blindCallout: true,
+      enableCounterSwings: true,
+      speedRamp: true,
+    },
+  },
+  {
+    id: 'mitt-burnout',
+    name: 'Coach Burnout',
+    subtitle: 'Rapid-fire alternating mitts, quick duck weaves, and escalating speed bursts to gas out.',
+    intensity: 'High HIIT',
+    bpm: 134,
+    approachSpeed: 0,
+    durationSeconds: 75,
+    estimatedKcalPerMin: 14.8,
+    steps: [],
+    mode: 'mitt-drill',
+    mittConfig: {
+      style: 'burnout',
+      reactionWindowSec: 1.2,
+      dodgeTelegraphSec: 0.88,
+      comboRestSec: 0.45,
+      blindCallout: false,
+      enableCounterSwings: true,
+      speedRamp: true,
+    },
+  },
 ];
+
+export function getRoutineMode(routine: WorkoutRoutine): WorkoutMode {
+  return routine.mode ?? 'runway';
+}
 
 const ENDLESS_POOL_BASE: Array<keyof typeof COMBO_LIBRARY> = [
   'oneTwo',

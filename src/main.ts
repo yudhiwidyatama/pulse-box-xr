@@ -26,8 +26,10 @@ import type {
   StatsMetricKey,
   StatsRangeDays,
 } from './progress';
+import { MittDrillManager } from './mittDrill';
 import {
   generateEndlessPhrase,
+  getRoutineMode,
   transformStepForWorkout,
   WORKOUT_ROUTINES,
 } from './routines';
@@ -35,6 +37,7 @@ import { SpatialHud } from './spatialHud';
 import type { SpatialActionId } from './spatialHud';
 import { METRIC_META, renderDailyStatsChart } from './statsChart';
 import { TargetAndObstacleManager } from './targets';
+import type { ObstacleOutcome } from './targets';
 import type {
   ArenaTheme,
   EnvironmentMode,
@@ -45,6 +48,7 @@ import type {
   RoutineStep,
   SessionStats,
   StanceMode,
+  WorkoutMode,
   WorkoutOptions,
   WorkoutRoutine,
 } from './types';
@@ -64,6 +68,7 @@ class PulseBoxXrApp {
   private readonly coachAvatar: BoxingCoachAvatar;
   private readonly coachVoice: CoachVoice;
   private readonly spatialHud: SpatialHud;
+  private readonly mittDrill: MittDrillManager;
 
   // Coaching Drill Mode state
   private coachSteps: CoachDrillStep[] = [];
@@ -91,6 +96,7 @@ class PulseBoxXrApp {
     arPassthroughSupported: false,
   };
 
+  private selectedMode: WorkoutMode = 'runway';
   private selectedRoutine: WorkoutRoutine = WORKOUT_ROUTINES[0];
   private activeSteps: RoutineStep[] = [];
   private nextStepIndex = 0;
@@ -103,6 +109,10 @@ class PulseBoxXrApp {
   private lastFrameTimeMs = performance.now();
 
   private readonly autoPunchedTargetIds = new Set<number>();
+  private readonly autoPunchedMittIds = new Set<number>();
+  private lastAutoMittId = -1;
+  private autoMittReactTimer = 0;
+  private lastMittStepsKey = '';
 
   private stats: SessionStats = this.createEmptyStats(WORKOUT_ROUTINES[0]);
 
@@ -110,6 +120,12 @@ class PulseBoxXrApp {
   private readonly elLobby = document.getElementById('lobby-panel')!;
   private readonly elRoutineList = document.getElementById('routine-list')!;
   private readonly elSelectedBpmTag = document.getElementById('selected-bpm-tag')!;
+  private readonly tabModeRunway = document.getElementById('tab-mode-runway') as HTMLButtonElement;
+  private readonly tabModeMitt = document.getElementById('tab-mode-mitt') as HTMLButtonElement;
+  private readonly elMittComboStrip = document.getElementById('mitt-combo-strip')!;
+  private readonly elMittPhasePill = document.getElementById('mitt-phase-pill')!;
+  private readonly elMittStepsRow = document.getElementById('mitt-steps-row')!;
+  private readonly elMittTimerFill = document.getElementById('mitt-timer-fill')!;
   private readonly elStatusChip = document.getElementById('xr-status-chip')!;
   private readonly elStatusNotice = document.getElementById('status-notice')!;
   private readonly elLiveMetrics = document.getElementById('live-metrics')!;
@@ -252,6 +268,7 @@ class PulseBoxXrApp {
     this.coachAvatar.setStance(this.activeSouthpaw);
     this.coachVoice = new CoachVoice(this.workoutOptions.voiceCoach);
     this.spatialHud = new SpatialHud(this.scene);
+    this.mittDrill = new MittDrillManager(this.coachAvatar);
 
     this.bindGameCallbacks();
     this.bindJoyConCallbacks();
@@ -314,6 +331,17 @@ class PulseBoxXrApp {
   private bindGameCallbacks(): void {
     this.rig.onCalibrated = (heightM) => {
       this.btnCalibrate.textContent = `${heightM.toFixed(2)}m`;
+      if (
+        (this.phase === 'countdown' || this.phase === 'playing' || this.phase === 'paused') &&
+        getRoutineMode(this.selectedRoutine) === 'mitt-drill'
+      ) {
+        this.coachAvatar.setPlacement(
+          'mitts',
+          heightM,
+          this.rig.head.calibratedCenterX,
+          this.rig.head.calibratedCenterZ
+        );
+      }
       this.showTransientCallout(`STANCE CALIBRATED · ${heightM.toFixed(2)}m`, 1.4);
     };
 
@@ -362,34 +390,65 @@ class PulseBoxXrApp {
 
     this.targetManager.onTargetHit = (res) => this.handleTargetHit(res);
     this.targetManager.onTargetMiss = () => this.handleTargetMiss();
-    this.targetManager.onObstacleResolved = (outcome) => {
-      this.stats.dodgesTotal += 1;
-      this.audio.playDodgeOutcome(outcome.cleared);
-      if (outcome.cleared) {
-        this.stats.dodgesCleared += 1;
-        if (outcome.obstacleType === 'duck') {
-          this.stats.squatsCount += 1;
-          this.stats.kcalBurned += 0.18;
-        } else {
-          this.stats.kcalBurned += 0.1;
-        }
-        this.incrementCombo();
-        this.stats.score += 250 * this.stats.multiplier;
-      } else {
-        this.breakCombo();
-        this.triggerWallHitFlash();
-        this.rig.pulseHaptic('left', 0.85, 140);
-        this.rig.pulseHaptic('right', 0.85, 140);
-        const wallTip =
-          outcome.obstacleType === 'duck'
-            ? 'Watch the wall! Duck lower!'
-            : outcome.obstacleType === 'slip-left'
-              ? 'Watch the wall! Slip left!'
-              : 'Watch the wall! Slip right!';
-        this.speakFeedback(wallTip, 2200, true);
-      }
-      this.refreshHudDom();
+    this.targetManager.onObstacleResolved = (outcome) => this.handleObstacleOutcome(outcome, false);
+
+    this.mittDrill.onTargetHit = (res) => {
+      this.targetManager.triggerHitEffects(res);
+      this.handleTargetHit(res);
     };
+    this.mittDrill.onTargetMiss = (_hand, _punchType, pos) => {
+      this.targetManager.spawnFloatingLabel('MISSED', pos, '#ef4444');
+      this.handleTargetMiss();
+    };
+    this.mittDrill.onObstacleResolved = (outcome) => this.handleObstacleOutcome(outcome, true);
+    this.mittDrill.onMittPop = (power) => this.audio.playMittPop(power);
+    this.mittDrill.onSwingWhoosh = () => this.audio.playSwingWhoosh();
+    this.mittDrill.onCalloutChange = (bannerText, spokenText, priority) => {
+      this.stats.currentCallout = bannerText;
+      if (spokenText) {
+        this.coachVoice.speak(spokenText, priority);
+      }
+    };
+    this.mittDrill.onCounterReady = (pos) => {
+      this.targetManager.spawnFloatingLabel('COUNTER READY!', pos, '#fde047');
+      this.showTransientCallout('COUNTER READY!', 0.65);
+    };
+  }
+
+  private handleObstacleOutcome(outcome: ObstacleOutcome, spawnPopup: boolean): void {
+    this.stats.dodgesTotal += 1;
+    this.audio.playDodgeOutcome(outcome.cleared);
+    if (outcome.cleared) {
+      this.stats.dodgesCleared += 1;
+      if (outcome.obstacleType === 'duck') {
+        this.stats.squatsCount += 1;
+        this.stats.kcalBurned += 0.18;
+      } else {
+        this.stats.kcalBurned += 0.1;
+      }
+      this.incrementCombo();
+      this.stats.score += 250 * this.stats.multiplier;
+      if (spawnPopup) {
+        const text = outcome.obstacleType === 'duck' ? 'SQUAT CLEAR! +250' : 'SLIP CLEAR! +250';
+        this.targetManager.spawnFloatingLabel(text, outcome.worldPos, '#34d399');
+      }
+    } else {
+      this.breakCombo();
+      this.triggerWallHitFlash();
+      this.rig.pulseHaptic('left', 0.85, 140);
+      this.rig.pulseHaptic('right', 0.85, 140);
+      if (spawnPopup) {
+        this.targetManager.spawnFloatingLabel('CLIPPED!', outcome.worldPos, '#ef4444');
+      }
+      const wallTip =
+        outcome.obstacleType === 'duck'
+          ? 'Watch the wall! Duck lower!'
+          : outcome.obstacleType === 'slip-left'
+            ? 'Watch the wall! Slip left!'
+            : 'Watch the wall! Slip right!';
+      this.speakFeedback(wallTip, 2200, true);
+    }
+    this.refreshHudDom();
   }
 
   private bindJoyConCallbacks(): void {
@@ -439,6 +498,20 @@ class PulseBoxXrApp {
       this.audio.ensureInitialized();
       this.rig.triggerDesktopPunch(ev.side, ev.punchType, false, undefined, ev.mappedSpeedMps);
       this.audio.playPunchImpact('GREAT', ev.mappedSpeedMps, false);
+      return;
+    }
+
+    if (getRoutineMode(this.selectedRoutine) === 'mitt-drill') {
+      const activeMitt = this.mittDrill.getActiveMittTarget();
+      let chosenType: PunchType = ev.strictAngleClassified;
+      let targetPos: THREE.Vector3 | undefined;
+      if (activeMitt) {
+        targetPos = activeMitt.position;
+        if (this.joycon.smartAngleAssist && activeMitt.hand === ev.side) {
+          chosenType = activeMitt.punchType;
+        }
+      }
+      this.rig.triggerDesktopPunch(ev.side, chosenType, false, targetPos, ev.mappedSpeedMps);
       return;
     }
 
@@ -528,9 +601,33 @@ class PulseBoxXrApp {
     this.elJcLiveBanner.classList.toggle('hidden', !anyConn);
   }
 
+  private setMode(mode: WorkoutMode): void {
+    if (this.selectedMode === mode) return;
+    this.selectedMode = mode;
+    this.syncModeTabsUi();
+
+    if (getRoutineMode(this.selectedRoutine) !== mode) {
+      const first = WORKOUT_ROUTINES.find((r) => getRoutineMode(r) === mode);
+      if (first) {
+        this.selectedRoutine = first;
+      }
+    }
+    this.renderRoutineSelector();
+  }
+
+  private syncModeTabsUi(): void {
+    const isMitt = this.selectedMode === 'mitt-drill';
+    this.tabModeRunway.classList.toggle('active', !isMitt);
+    this.tabModeRunway.setAttribute('aria-selected', String(!isMitt));
+    this.tabModeMitt.classList.toggle('active-mitt', isMitt);
+    this.tabModeMitt.setAttribute('aria-selected', String(isMitt));
+  }
+
   private renderRoutineSelector(): void {
+    this.syncModeTabsUi();
     this.elRoutineList.innerHTML = '';
-    for (const routine of WORKOUT_ROUTINES) {
+    const filtered = WORKOUT_ROUTINES.filter((r) => getRoutineMode(r) === this.selectedMode);
+    for (const routine of filtered) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.id = `routine-${routine.id}`;
@@ -555,7 +652,13 @@ class PulseBoxXrApp {
   }
 
   private selectRoutine(routine: WorkoutRoutine): void {
+    const nextMode = getRoutineMode(routine);
     this.selectedRoutine = routine;
+    if (nextMode !== this.selectedMode) {
+      this.selectedMode = nextMode;
+      this.renderRoutineSelector();
+      return;
+    }
     for (const child of Array.from(this.elRoutineList.children)) {
       child.classList.toggle('selected', child.id === `routine-${routine.id}`);
     }
@@ -565,6 +668,18 @@ class PulseBoxXrApp {
   private updateRoutineMetaHeader(): void {
     const r = this.selectedRoutine;
     const dur = r.durationSeconds > 0 ? `${r.durationSeconds}s` : '∞';
+    if (getRoutineMode(r) === 'mitt-drill' && r.mittConfig) {
+      const styleLabel =
+        r.mittConfig.style === 'blind'
+          ? 'BLIND IQ'
+          : r.mittConfig.style === 'burnout'
+            ? 'BURNOUT'
+            : r.mittConfig.style === 'pro'
+              ? 'PRO'
+              : 'VISUAL';
+      this.elSelectedBpmTag.textContent = `MITTS · ${dur} · ${styleLabel}`;
+      return;
+    }
     this.elSelectedBpmTag.textContent = `${r.bpm} BPM · ${dur}`;
   }
 
@@ -833,11 +948,15 @@ class PulseBoxXrApp {
       saveWorkoutOptions(this.workoutOptions);
       this.activeSouthpaw = mode === 'southpaw';
       this.coachAvatar.setStance(this.activeSouthpaw);
+      this.mittDrill.setSouthpaw(this.activeSouthpaw);
       this.refreshWorkoutOptionsUi();
     };
     this.optStanceOrthodox.addEventListener('click', () => setStanceMode('orthodox'));
     this.optStanceSouthpaw.addEventListener('click', () => setStanceMode('southpaw'));
     this.optStanceAuto.addEventListener('click', () => setStanceMode('auto-switch'));
+
+    this.tabModeRunway.addEventListener('click', () => this.setMode('runway'));
+    this.tabModeMitt.addEventListener('click', () => this.setMode('mitt-drill'));
 
     const setArenaTheme = (theme: ArenaTheme) => {
       this.workoutOptions.arenaTheme = theme;
@@ -852,21 +971,25 @@ class PulseBoxXrApp {
     this.optAssistSquats.addEventListener('click', () => {
       this.workoutOptions.allowSquats = !this.workoutOptions.allowSquats;
       saveWorkoutOptions(this.workoutOptions);
+      this.mittDrill.updateOptions(this.workoutOptions);
       this.refreshWorkoutOptionsUi();
     });
     this.optAssistSlips.addEventListener('click', () => {
       this.workoutOptions.allowSlips = !this.workoutOptions.allowSlips;
       saveWorkoutOptions(this.workoutOptions);
+      this.mittDrill.updateOptions(this.workoutOptions);
       this.refreshWorkoutOptionsUi();
     });
     this.optAssistBody.addEventListener('click', () => {
       this.workoutOptions.allowBodyShots = !this.workoutOptions.allowBodyShots;
       saveWorkoutOptions(this.workoutOptions);
+      this.mittDrill.updateOptions(this.workoutOptions);
       this.refreshWorkoutOptionsUi();
     });
     this.optSitFit.addEventListener('click', () => {
       this.workoutOptions.sitFitMode = !this.workoutOptions.sitFitMode;
       saveWorkoutOptions(this.workoutOptions);
+      this.mittDrill.updateOptions(this.workoutOptions);
       this.refreshWorkoutOptionsUi();
     });
 
@@ -957,6 +1080,12 @@ class PulseBoxXrApp {
   }
 
   private throwAssistedDesktopPunch(side: HandSide, punchType: PunchType): void {
+    if (getRoutineMode(this.selectedRoutine) === 'mitt-drill') {
+      const activeMitt = this.mittDrill.getActiveMittTarget();
+      this.rig.triggerDesktopPunch(side, punchType, false, activeMitt?.position);
+      return;
+    }
+
     let bestTargetPos: THREE.Vector3 | undefined;
     let bestDist = Infinity;
 
@@ -1166,8 +1295,15 @@ class PulseBoxXrApp {
     this.audio.resetBeatTracker();
     this.coachVoice.cancel();
     this.targetManager.clearAll();
+    this.mittDrill.reset();
     this.autoPunchedTargetIds.clear();
+    this.autoPunchedMittIds.clear();
+    this.lastAutoMittId = -1;
+    this.autoMittReactTimer = 0;
+    this.lastMittStepsKey = '';
     this.rig.setAutoDodge(false, 0);
+
+    const isMitt = getRoutineMode(this.selectedRoutine) === 'mitt-drill';
 
     this.stats = this.createEmptyStats(this.selectedRoutine);
     this.activeSteps = [...this.selectedRoutine.steps];
@@ -1205,6 +1341,7 @@ class PulseBoxXrApp {
     this.elStatsModal.classList.add('hidden');
     this.elCoachingHud.classList.add('hidden');
     this.elCoachSummaryModal.classList.add('hidden');
+    this.elMittComboStrip.classList.add('hidden');
     this.elLiveMetrics.classList.remove('hidden');
     this.elDesktopBar.classList.toggle('hidden', this.rig.isInXr());
     this.btnStatsModal.classList.add('hidden');
@@ -1212,10 +1349,24 @@ class PulseBoxXrApp {
     this.btnPauseRound.classList.remove('hidden');
     this.btnStopRound.classList.remove('hidden');
 
-    this.coachAvatar.setPlacement('side', this.rig.head.calibratedHeight);
+    if (isMitt) {
+      this.coachAvatar.setPlacement(
+        'mitts',
+        this.rig.head.calibratedHeight,
+        this.rig.head.calibratedCenterX,
+        this.rig.head.calibratedCenterZ
+      );
+      this.coachAvatar.setMittMode(true);
+      this.coachAvatar.setMittHold(null);
+      this.coachAvatar.clearCounterSwing();
+      this.coachAvatar.setHighlightColor(0xeab308);
+    } else {
+      this.coachAvatar.setMittMode(false);
+      this.coachAvatar.setPlacement('side', this.rig.head.calibratedHeight);
+      this.coachAvatar.setHighlightColor(0x38bdf8);
+      this.coachAvatar.playDemo('idle');
+    }
     this.coachAvatar.setStance(this.activeSouthpaw);
-    this.coachAvatar.setHighlightColor(0x38bdf8);
-    this.coachAvatar.playDemo('idle');
 
     this.refreshJoyConUiBadges();
     this.refreshHudDom();
@@ -1237,7 +1388,10 @@ class PulseBoxXrApp {
     this.rig.setAutoDodge(false, 0);
     this.btnPauseRound.textContent = 'Resume';
     this.elCenterCallout.classList.add('hidden');
-    this.elPauseRoutineSub.textContent = `${this.selectedRoutine.name} · ${this.selectedRoutine.bpm} BPM`;
+    const isMitt = getRoutineMode(this.selectedRoutine) === 'mitt-drill';
+    this.elPauseRoutineSub.textContent = isMitt
+      ? `${this.selectedRoutine.name} · Live Mitt Drill`
+      : `${this.selectedRoutine.name} · ${this.selectedRoutine.bpm} BPM`;
     if (!this.rig.isInXr()) {
       this.elPauseModal.classList.remove('hidden');
     }
@@ -1252,9 +1406,15 @@ class PulseBoxXrApp {
   }
 
   private finishWorkout(): void {
+    const wasMitt = getRoutineMode(this.selectedRoutine) === 'mitt-drill';
     this.phase = 'summary';
     this.targetManager.clearAll();
+    this.mittDrill.reset();
     this.rig.setAutoDodge(false, 0);
+    if (wasMitt) {
+      this.coachAvatar.setMittMode(false);
+      this.coachAvatar.setPlacement('center', this.rig.head.calibratedHeight);
+    }
     this.coachAvatar.triggerCelebration('victory');
     this.audio.playRingBell(3);
     this.coachVoice.speak('Round complete! Great work!', true);
@@ -1264,6 +1424,7 @@ class PulseBoxXrApp {
 
     this.elDesktopBar.classList.add('hidden');
     this.elPauseModal.classList.add('hidden');
+    this.elMittComboStrip.classList.add('hidden');
     this.btnPauseRound.textContent = 'Pause';
     this.btnPauseRound.classList.add('hidden');
     this.btnStopRound.classList.add('hidden');
@@ -1275,8 +1436,9 @@ class PulseBoxXrApp {
         ? Math.round((this.stats.targetsHit / this.stats.targetsTotal) * 100)
         : 100;
 
-    document.getElementById('summary-routine-name')!.textContent =
-      `${this.selectedRoutine.name} · ${this.selectedRoutine.bpm} BPM`;
+    document.getElementById('summary-routine-name')!.textContent = wasMitt
+      ? `${this.selectedRoutine.name} · Live Mitt Drill`
+      : `${this.selectedRoutine.name} · ${this.selectedRoutine.bpm} BPM`;
     document.getElementById('sum-score')!.textContent = this.stats.score.toLocaleString();
     document.getElementById('sum-accuracy')!.textContent =
       `${acc}% (${this.stats.targetsHit}/${this.stats.targetsTotal})`;
@@ -1294,12 +1456,15 @@ class PulseBoxXrApp {
   private returnToLobby(): void {
     this.phase = 'lobby';
     this.targetManager.clearAll();
+    this.mittDrill.reset();
+    this.coachAvatar.setMittMode(false);
     this.coachVoice.cancel();
     this.elSummaryModal.classList.add('hidden');
     this.elPauseModal.classList.add('hidden');
     this.elStatsModal.classList.add('hidden');
     this.elCoachingHud.classList.add('hidden');
     this.elCoachSummaryModal.classList.add('hidden');
+    this.elMittComboStrip.classList.add('hidden');
     this.elLiveMetrics.classList.add('hidden');
     this.elDesktopBar.classList.add('hidden');
     this.btnPauseRound.textContent = 'Pause';
@@ -1319,6 +1484,8 @@ class PulseBoxXrApp {
     this.audio.ensureInitialized();
     this.coachVoice.cancel();
     this.targetManager.clearAll();
+    this.mittDrill.reset();
+    this.coachAvatar.setMittMode(false);
     this.rig.setAutoDodge(false, 0);
 
     this.activeSouthpaw = this.workoutOptions.stanceMode === 'southpaw';
@@ -1337,6 +1504,7 @@ class PulseBoxXrApp {
     this.elJoyConModal.classList.add('hidden');
     this.elStatsModal.classList.add('hidden');
     this.elCoachSummaryModal.classList.add('hidden');
+    this.elMittComboStrip.classList.add('hidden');
     this.elLiveMetrics.classList.add('hidden');
     this.btnPauseRound.textContent = 'Pause';
     this.btnPauseRound.classList.add('hidden');
@@ -1720,13 +1888,27 @@ class PulseBoxXrApp {
         this.audio.playRingBell(1);
         this.showTransientCallout('BOX!', 0.85);
         this.coachVoice.speak('Box!', true);
+        if (getRoutineMode(this.selectedRoutine) === 'mitt-drill' && this.selectedRoutine.mittConfig) {
+          this.mittDrill.start(
+            this.selectedRoutine.mittConfig,
+            this.workoutOptions,
+            this.activeSouthpaw
+          );
+          this.refreshMittComboStrip();
+        }
       }
       this.arena.updateBeatPulse((nowSec * 2) % 1, 1);
       this.coachAvatar.update(dt, nowSec, (nowSec * 2) % 1);
     } else if (this.phase === 'playing') {
+      const isMitt = getRoutineMode(this.selectedRoutine) === 'mitt-drill';
       this.updatePlaying(dt);
       const beatPhase = (this.stats.elapsedSeconds * (this.selectedRoutine.bpm / 60)) % 1;
       this.coachAvatar.update(dt, nowSec, beatPhase);
+      if (this.phase === 'playing' && isMitt) {
+        this.mittDrill.evaluateInteractions(dt, this.rig.gloves, this.stats.combo);
+        this.targetManager.update(dt, this.stats.elapsedSeconds, this.rig.gloves, this.rig.head);
+        this.refreshMittComboStrip();
+      }
     } else if (this.phase === 'coaching') {
       const idleBeat = ((nowSec * 1.9) % 1 + 1) % 1;
       this.arena.updateBeatPulse(idleBeat, 1);
@@ -1778,6 +1960,7 @@ class PulseBoxXrApp {
 
   private updatePlaying(dt: number): void {
     const routine = this.selectedRoutine;
+    const isMitt = getRoutineMode(routine) === 'mitt-drill';
     this.stats.elapsedSeconds += dt;
 
     this.stats.kcalBurned += (routine.estimatedKcalPerMin / 60) * dt * 0.42;
@@ -1789,6 +1972,7 @@ class PulseBoxXrApp {
     ) {
       this.activeSouthpaw = !this.activeSouthpaw;
       this.coachAvatar.setStance(this.activeSouthpaw);
+      this.mittDrill.setSouthpaw(this.activeSouthpaw);
       const nextLabel = this.activeSouthpaw ? 'SOUTHPAW' : 'ORTHODOX';
       this.stats.currentCallout = `SWITCH STANCE · ${nextLabel}`;
       this.showTransientCallout(`SWITCH STANCE · ${nextLabel}`, 2.1);
@@ -1812,8 +1996,20 @@ class PulseBoxXrApp {
     const songBeat = this.stats.elapsedSeconds * beatsPerSec;
     const beatPhase = songBeat % 1;
 
-    this.audio.updateBeatGroove(songBeat);
+    this.audio.updateBeatGroove(songBeat, isMitt ? 'gym' : 'hiit');
     this.arena.updateBeatPulse(beatPhase, this.stats.multiplier);
+
+    if (isMitt) {
+      this.mittDrill.advancePose(dt, this.stats.combo, this.rig.head);
+      if (this.rig.autoCoachEnabled && !this.rig.isInXr()) {
+        this.runMittAutoCoach(dt);
+      }
+      this.refreshHudDom();
+      if (routine.durationSeconds > 0 && this.stats.elapsedSeconds >= routine.durationSeconds) {
+        this.finishWorkout();
+      }
+      return;
+    }
 
     if (routine.endless && songBeat + 16 >= this.endlessCursorBeat) {
       const gen = generateEndlessPhrase(this.endlessCursorBeat, this.stats.combo);
@@ -1931,6 +2127,71 @@ class PulseBoxXrApp {
         this.autoPunchedTargetIds.add(t.id);
         this.rig.triggerDesktopPunch(t.hand, t.punchType, false, t.position);
       }
+    }
+  }
+
+  private runMittAutoCoach(dt: number): void {
+    const dodge = this.mittDrill.getActiveDodgeType();
+    this.rig.setAutoDodge(
+      dodge === 'duck',
+      dodge === 'slip-left' ? -1 : dodge === 'slip-right' ? 1 : 0
+    );
+
+    const activeMitt = this.mittDrill.getActiveMittTarget();
+    if (!activeMitt || this.autoPunchedMittIds.has(activeMitt.id)) {
+      return;
+    }
+
+    if (activeMitt.id !== this.lastAutoMittId) {
+      this.lastAutoMittId = activeMitt.id;
+      this.autoMittReactTimer = 0.28;
+    }
+
+    this.autoMittReactTimer -= dt;
+    if (this.autoMittReactTimer <= 0) {
+      this.autoPunchedMittIds.add(activeMitt.id);
+      this.rig.triggerDesktopPunch(activeMitt.hand, activeMitt.punchType, false, activeMitt.position);
+    }
+  }
+
+  private refreshMittComboStrip(): void {
+    const hud = this.mittDrill.getComboHudState();
+    this.elMittComboStrip.classList.toggle('hidden', !hud.visible);
+    if (!hud.visible) return;
+
+    this.elMittPhasePill.textContent = hud.phaseText;
+    this.elMittPhasePill.className = `mitt-phase-pill${
+      hud.phaseText === 'DODGE!'
+        ? ' phase-dodge'
+        : hud.phaseText === 'COUNTER!'
+          ? ' phase-counter'
+          : hud.phaseText === 'CLIPPED'
+            ? ' phase-clipped'
+            : ''
+    }`;
+
+    const pct = Math.round(Math.max(0, Math.min(1, hud.reactionFrac)) * 100);
+    this.elMittTimerFill.style.width = `${pct}%`;
+
+    const blind = Boolean(this.selectedRoutine.mittConfig?.blindCallout);
+    const key = `${hud.comboTitle}|${blind ? 1 : 0}|${hud.steps
+      .map((s) => `${s.label}:${s.status}:${s.power ? 1 : 0}`)
+      .join(',')}`;
+    if (key !== this.lastMittStepsKey) {
+      this.lastMittStepsKey = key;
+      this.elMittStepsRow.innerHTML = hud.steps
+        .map((s) => {
+          const classes = ['mitt-step-pill', s.status];
+          if (s.kind === 'dodge') {
+            classes.push('dodge');
+          } else if (s.power) {
+            classes.push('power');
+          } else if (!blind && s.hand) {
+            classes.push(`hand-${s.hand}`);
+          }
+          return `<span class="${classes.join(' ')}">${s.label}</span>`;
+        })
+        .join('');
     }
   }
 

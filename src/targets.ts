@@ -985,6 +985,11 @@ export class TargetAndObstacleManager {
     this.spawnFloatingLabel(label, res.worldPos, color);
   }
 
+  public triggerHitEffects(result: PunchResult): void {
+    this.spawnHitBurst(result.worldPos, result.hand, result.powerTarget, result.judgment);
+    this.spawnPopupText(result);
+  }
+
   public spawnFloatingLabel(text: string, pos: THREE.Vector3, hexColor: string): void {
     const canvas = document.createElement('canvas');
     canvas.width = 512;

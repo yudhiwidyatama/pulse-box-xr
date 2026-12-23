@@ -40,7 +40,7 @@ export class WorkoutAudioEngine {
   /**
    * Drives a punchy electronic workout groove synced to exact songBeat.
    */
-  public updateBeatGroove(songBeat: number): void {
+  public updateBeatGroove(songBeat: number, style: 'hiit' | 'gym' = 'hiit'): void {
     if (!this.ctx || !this.masterGain || this.muted || songBeat < 0) return;
 
     const sixteenth = Math.floor(songBeat * 4);
@@ -49,28 +49,29 @@ export class WorkoutAudioEngine {
 
     const stepInBar = sixteenth % 16;
     const now = this.ctx.currentTime;
+    const level = style === 'gym' ? 0.55 : 1.0;
 
     // 4-on-the-floor electronic workout kick (steps 0, 4, 8, 12)
     if (stepInBar % 4 === 0) {
-      this.triggerKick(now, stepInBar === 0 ? 0.42 : 0.34);
+      this.triggerKick(now, (stepInBar === 0 ? 0.42 : 0.34) * level);
     }
 
     // Crisp combat snare on beats 2 & 4 (steps 4 & 12)
     if (stepInBar === 4 || stepInBar === 12) {
-      this.triggerSnare(now, 0.22);
+      this.triggerSnare(now, 0.22 * level);
     }
 
     // Driving off-beat hi-hat (steps 2, 6, 10, 14) + subtle ghost hat
     if (stepInBar % 2 === 0) {
       const open = stepInBar % 4 === 2;
-      this.triggerHiHat(now, open ? 0.1 : 0.045, open ? 0.08 : 0.035);
+      this.triggerHiHat(now, (open ? 0.1 : 0.045) * (style === 'gym' ? 0.7 : 1.0), open ? 0.08 : 0.035);
     }
 
     // Pumping bass synth pulse on off-beats
     if (stepInBar === 2 || stepInBar === 6 || stepInBar === 10 || stepInBar === 14) {
       const notes = [55, 55, 65.41, 49]; // A1, A1, C2, G1
       const freq = notes[Math.floor(sixteenth / 16) % notes.length];
-      this.triggerBassNote(now, freq, 0.15);
+      this.triggerBassNote(now, freq, 0.15 * level);
     }
   }
 
@@ -303,5 +304,86 @@ export class WorkoutAudioEngine {
         osc.stop(t0 + 0.68);
       });
     }
+  }
+
+  /**
+   * Short crisp leather pop when the coach snaps the next focus mitt into place.
+   */
+  public playMittPop(power = false): void {
+    this.ensureInitialized();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    const len = Math.floor(this.ctx.sampleRate * 0.05);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.22));
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = power ? 2600 : 1900;
+    bp.Q.value = 1.6;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(power ? 0.24 : 0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.masterGain);
+    noise.start(now);
+
+    const thump = this.ctx.createOscillator();
+    const thumpGain = this.ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(power ? 240 : 185, now);
+    thump.frequency.exponentialRampToValueAtTime(88, now + 0.05);
+    thumpGain.gain.setValueAtTime(power ? 0.18 : 0.11, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    thump.connect(thumpGain);
+    thumpGain.connect(this.masterGain);
+    thump.start(now);
+    thump.stop(now + 0.06);
+  }
+
+  /**
+   * Short filtered-noise whoosh for telegraphed coach duck/slip counter-swings.
+   */
+  public playSwingWhoosh(): void {
+    this.ensureInitialized();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.22;
+
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI);
+      ch[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.8;
+    bp.frequency.setValueAtTime(420, now);
+    bp.frequency.exponentialRampToValueAtTime(1100, now + 0.1);
+    bp.frequency.exponentialRampToValueAtTime(320, now + dur);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.26, now + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
   }
 }

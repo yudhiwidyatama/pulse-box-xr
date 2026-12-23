@@ -80,6 +80,10 @@ This document captures the current functional and technical requirements for **P
     1. `WATCH COACH`: Slow, exaggerated 3D demonstration with spoken form cue.
     2. `YOUR TURN`: Waits indefinitely for the player to perform the move (tracks peak 120 ms swing velocity for punches or head clearance for dodges).
     3. `GRADE`: Grades form and speed as **S / A / B** (or prompts retry on wrong hand) with a specific coaching tip, followed by a full drill evaluation summary.
+- **Interactive Coach Mitt Drills (`Live Mitt Drills` tab):**
+  - Coach steps to close sparring range (`z = centerZ - 1.24 m`) wearing procedural 3D focus mitts with hit-recoil springs and shrinking timing rings.
+  - **Four Routines:** *Pad Work 101* (visual, 90s), *Pro Mitt Combos* (snap-paced with speed ramp, 105s), *Blind Callout IQ* (neutral leather mitts + spoken boxing numbers `1`–`6`, 95s), and *Coach Burnout* (rapid-fire alternating mitts & duck weaves, 75s).
+  - **Player-Paced Combo & Counter-Swing Loop:** Swept segment-to-sphere collision against live mitt world positions with anti-double-hit rearm locks, stance-relative numbering (Orthodox/Southpaw mirrored), Action Assist / Sit Fit filtering, and telegraphed horizontal duck bars / slip lane beams that upgrade the next punch to a **Gold Counter Mitt** (2× points) when cleared.
 
 ---
 

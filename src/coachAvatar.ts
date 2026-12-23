@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LEFT_COLOR, POWER_COLOR, RIGHT_COLOR } from './arena';
+import type { HandSide, HeightTier, ObstacleType, PunchType } from './types';
 
 export type CoachDemoMove =
   | 'idle'
@@ -12,6 +13,38 @@ export type CoachDemoMove =
   | 'duck'
   | 'slip-left'
   | 'slip-right';
+
+export interface CoachMittHoldState {
+  hand: HandSide;
+  punchType: PunchType;
+  tier: HeightTier;
+  power: boolean;
+  blindNeutral: boolean;
+  timerFrac: number;
+  transitionFrac: number;
+}
+
+export interface CoachCounterSwingState {
+  obstacleType: ObstacleType;
+  progress: number;
+  playerCleared: boolean;
+  clipped: boolean;
+}
+
+interface FocusMittRig {
+  group: THREE.Group;
+  padPivot: THREE.Group;
+  padBody: THREE.Mesh;
+  rimMat: THREE.MeshStandardMaterial;
+  faceMat: THREE.MeshBasicMaterial;
+  crown: THREE.Mesh;
+  timingRing: THREE.Mesh;
+  timingMat: THREE.MeshBasicMaterial;
+  hookArrow: THREE.Mesh;
+  upperArrow: THREE.Mesh;
+  arrowMat: THREE.MeshBasicMaterial;
+  lastKey: string;
+}
 
 interface ActiveDemo {
   move: CoachDemoMove;
@@ -154,6 +187,24 @@ export class BoxingCoachAvatar {
 
   private readonly leftGlove: THREE.Group;
   private readonly rightGlove: THREE.Group;
+  private readonly leftGloveShell: THREE.Mesh;
+  private readonly rightGloveShell: THREE.Mesh;
+  private readonly leftMitt: FocusMittRig;
+  private readonly rightMitt: FocusMittRig;
+  private readonly mittFaceCache = new Map<string, THREE.CanvasTexture>();
+  private readonly swingBadgeCache = new Map<ObstacleType, THREE.CanvasTexture>();
+
+  private readonly counterSwingGroup = new THREE.Group();
+  private readonly duckBarGroup = new THREE.Group();
+  private readonly duckBarMat: THREE.MeshStandardMaterial;
+  private readonly duckHaloMat: THREE.MeshBasicMaterial;
+  private readonly slipBeamGroup = new THREE.Group();
+  private readonly slipBeamMat: THREE.MeshStandardMaterial;
+  private readonly slipEdgesMat: THREE.LineBasicMaterial;
+  private readonly swingBadgeSprite: THREE.Sprite;
+  private readonly swingBadgeMat: THREE.SpriteMaterial;
+  private lastSwingBadgeType: ObstacleType | null = null;
+
   private readonly leftGloveGlow: THREE.MeshStandardMaterial;
   private readonly rightGloveGlow: THREE.MeshStandardMaterial;
   private readonly leftTrail: GloveTrail;
@@ -191,6 +242,14 @@ export class BoxingCoachAvatar {
 
   private activeDemo: ActiveDemo | null = null;
   private celebration: ActiveCelebration | null = null;
+  private mittMode = false;
+  private activeMittHold: CoachMittHoldState | null = null;
+  private activeCounterSwing: CoachCounterSwingState | null = null;
+  private readonly mittRecoilL = new THREE.Vector3();
+  private readonly mittRecoilR = new THREE.Vector3();
+  private torsoRecoilYaw = 0;
+  private readonly _targetGloveL = new THREE.Vector3();
+  private readonly _targetGloveR = new THREE.Vector3();
   private baseHighlightHex = 0x38bdf8;
   private southpaw = false;
   private stanceBlend = 0; // 0 = Orthodox, 1 = Southpaw
@@ -468,11 +527,76 @@ export class BoxingCoachAvatar {
     );
 
     // Mirror-coded boxing gloves (viewer-left = Cyan, viewer-right = Orange) + motion trails
-    this.leftGlove = this.buildGlove(LEFT_COLOR, this.leftGloveGlow);
-    this.rightGlove = this.buildGlove(RIGHT_COLOR, this.rightGloveGlow);
+    const builtL = this.buildGlove(LEFT_COLOR, this.leftGloveGlow);
+    const builtR = this.buildGlove(RIGHT_COLOR, this.rightGloveGlow);
+    this.leftGlove = builtL.group;
+    this.leftGloveShell = builtL.shell;
+    this.rightGlove = builtR.group;
+    this.rightGloveShell = builtR.shell;
+
+    // Focus mitts attached to gloves for Interactive Coach Mitt Drills
+    this.leftMitt = this.buildFocusMitt('left');
+    this.rightMitt = this.buildFocusMitt('right');
+    this.leftGlove.add(this.leftMitt.group);
+    this.rightGlove.add(this.rightMitt.group);
+
     this.leftTrail = new GloveTrail(LEFT_COLOR);
     this.rightTrail = new GloveTrail(RIGHT_COLOR);
     this.torsoPivot.add(this.leftGlove, this.rightGlove, this.leftTrail.mesh, this.rightTrail.mesh);
+
+    // Telegraphed Counter-Swing rig (horizontal duck noodle bar + slip lane beam + badge)
+    this.duckBarMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.9,
+      transparent: true,
+      opacity: 0.85,
+      roughness: 0.25,
+    });
+    const duckBarGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.96, 18);
+    duckBarGeo.rotateZ(Math.PI / 2);
+    const duckBar = new THREE.Mesh(duckBarGeo, this.duckBarMat);
+    this.duckBarGroup.add(duckBar);
+
+    this.duckHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    const duckHaloGeo = new THREE.CylinderGeometry(0.09, 0.09, 1.0, 18);
+    duckHaloGeo.rotateZ(Math.PI / 2);
+    this.duckBarGroup.add(new THREE.Mesh(duckHaloGeo, this.duckHaloMat));
+    this.duckBarGroup.visible = false;
+    this.counterSwingGroup.add(this.duckBarGroup);
+
+    const slipBeamGeo = new THREE.BoxGeometry(0.56, 0.56, 0.92);
+    this.slipBeamMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.65,
+      transparent: true,
+      opacity: 0.34,
+      roughness: 0.22,
+      depthWrite: false,
+    });
+    const slipBeamMesh = new THREE.Mesh(slipBeamGeo, this.slipBeamMat);
+    this.slipBeamGroup.add(slipBeamMesh);
+    this.slipEdgesMat = new THREE.LineBasicMaterial({ color: 0xfbbf24 });
+    this.slipBeamGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(slipBeamGeo), this.slipEdgesMat));
+    this.slipBeamGroup.visible = false;
+    this.counterSwingGroup.add(this.slipBeamGroup);
+
+    this.swingBadgeMat = new THREE.SpriteMaterial({
+      transparent: true,
+      depthTest: false,
+    });
+    this.swingBadgeSprite = new THREE.Sprite(this.swingBadgeMat);
+    this.swingBadgeSprite.scale.set(0.68, 0.17, 1);
+    this.counterSwingGroup.add(this.swingBadgeSprite);
+
+    this.counterSwingGroup.visible = false;
+    this.torsoPivot.add(this.counterSwingGroup);
 
     this.root.position.copy(this.targetPos);
     this.root.rotation.y = this.targetRotY;
@@ -515,7 +639,10 @@ export class BoxingCoachAvatar {
     return tex;
   }
 
-  private buildGlove(colorHex: number, glowMat: THREE.MeshStandardMaterial): THREE.Group {
+  private buildGlove(
+    colorHex: number,
+    glowMat: THREE.MeshStandardMaterial
+  ): { group: THREE.Group; shell: THREE.Mesh } {
     const g = new THREE.Group();
     const shell = new THREE.Mesh(
       new THREE.SphereGeometry(0.088, 18, 14),
@@ -541,7 +668,197 @@ export class BoxingCoachAvatar {
     cuff.rotation.x = Math.PI / 2;
     cuff.position.z = -0.082;
     g.add(cuff);
-    return g;
+    return { group: g, shell };
+  }
+
+  private buildFocusMitt(side: HandSide): FocusMittRig {
+    const group = new THREE.Group();
+    const padPivot = new THREE.Group();
+    const padRadius = 0.148;
+    const baseColor = side === 'left' ? LEFT_COLOR : RIGHT_COLOR;
+
+    const padGeo = new THREE.CylinderGeometry(padRadius, padRadius * 1.07, 0.062, 28);
+    padGeo.rotateX(Math.PI / 2);
+
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: baseColor,
+      emissive: baseColor,
+      emissiveIntensity: 0.25,
+      roughness: 0.34,
+      metalness: 0.2,
+    });
+    const padBody = new THREE.Mesh(padGeo, rimMat);
+    padPivot.add(padBody);
+
+    const initKey = `${side}-straight-std-vis`;
+    const faceMat = new THREE.MeshBasicMaterial({
+      map: this.getMittFaceTexture(side, 'straight', false, false),
+      toneMapped: false,
+    });
+    const faceMesh = new THREE.Mesh(new THREE.CircleGeometry(padRadius * 0.92, 28), faceMat);
+    faceMesh.position.z = 0.034;
+    padPivot.add(faceMesh);
+
+    const crown = new THREE.Mesh(
+      new THREE.TorusGeometry(padRadius * 1.13, 0.011, 10, 32),
+      new THREE.MeshBasicMaterial({ color: POWER_COLOR })
+    );
+    crown.visible = false;
+    padPivot.add(crown);
+
+    const timingMat = new THREE.MeshBasicMaterial({
+      color: 0xf8fafc,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+    });
+    const timingRing = new THREE.Mesh(
+      new THREE.RingGeometry(padRadius * 1.03, padRadius * 1.12, 32),
+      timingMat
+    );
+    timingRing.position.z = 0.038;
+    timingRing.visible = false;
+    padPivot.add(timingRing);
+
+    const arrowMat = new THREE.MeshBasicMaterial({ color: baseColor });
+    const sign = side === 'left' ? -1 : 1;
+    const hookArrow = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.1, 12), arrowMat);
+    hookArrow.position.set(sign * 0.165, 0, 0.075);
+    hookArrow.rotation.z = sign * (Math.PI / 2);
+    hookArrow.visible = false;
+
+    const upperArrow = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.1, 12), arrowMat);
+    upperArrow.position.set(0, -0.175, 0.068);
+    upperArrow.visible = false;
+
+    group.add(padPivot, hookArrow, upperArrow);
+    group.position.set(0, 0, 0.02);
+    group.visible = false;
+
+    return {
+      group,
+      padPivot,
+      padBody,
+      rimMat,
+      faceMat,
+      crown,
+      timingRing,
+      timingMat,
+      hookArrow,
+      upperArrow,
+      arrowMat,
+      lastKey: initKey,
+    };
+  }
+
+  private getMittFaceTexture(
+    side: HandSide,
+    punchType: PunchType,
+    power: boolean,
+    blindNeutral: boolean
+  ): THREE.CanvasTexture {
+    const key = `${side}-${punchType}-${power ? 'pwr' : 'std'}-${blindNeutral ? 'blind' : 'vis'}`;
+    const cached = this.mittFaceCache.get(key);
+    if (cached) return cached;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+
+    const accent = blindNeutral ? '#cbd5e1' : side === 'left' ? '#0ea5e9' : '#f97316';
+    const lightAccent = blindNeutral ? '#e2e8f0' : side === 'left' ? '#7dd3fc' : '#fdba74';
+
+    ctx.fillStyle = blindNeutral ? '#1e293b' : '#0f172a';
+    ctx.beginPath();
+    ctx.arc(128, 128, 124, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = power ? '#eab308' : accent;
+    ctx.lineWidth = 18;
+    ctx.beginPath();
+    ctx.arc(128, 128, 110, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = lightAccent;
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(128, 128, 64, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (blindNeutral || punchType === 'straight') {
+      ctx.beginPath();
+      ctx.arc(128, 128, 22, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (punchType === 'hook') {
+      const dir = side === 'left' ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(128 - dir * 32, 86);
+      ctx.lineTo(128 + dir * 26, 128);
+      ctx.lineTo(128 - dir * 32, 170);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(86, 152);
+      ctx.lineTo(128, 96);
+      ctx.lineTo(170, 152);
+      ctx.stroke();
+    }
+
+    if (!blindNeutral) {
+      ctx.font = '800 28px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = power ? '#fde047' : lightAccent;
+      ctx.fillText(side === 'left' ? 'L' : 'R', 128, 52);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.mittFaceCache.set(key, tex);
+    return tex;
+  }
+
+  private getSwingBadgeTexture(obstacleType: ObstacleType): THREE.CanvasTexture {
+    const cached = this.swingBadgeCache.get(obstacleType);
+    if (cached) return cached;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.beginPath();
+    ctx.roundRect(8, 12, 496, 104, 18);
+    ctx.fill();
+
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = '800 44px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const label =
+      obstacleType === 'duck'
+        ? 'SQUAT LOW  ↓'
+        : obstacleType === 'slip-left'
+          ? '←  SLIP LEFT'
+          : 'SLIP RIGHT  →';
+    ctx.fillText(label, 256, 66);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.swingBadgeCache.set(obstacleType, tex);
+    return tex;
   }
 
   public setEnabled(enabled: boolean): void {
@@ -558,12 +875,23 @@ export class BoxingCoachAvatar {
   }
 
   /**
-   * Moves the coach smoothly between side-ring (clear of oncoming pads) and
-   * center-ring (for Coaching Drill demonstrations & lobby stance).
+   * Moves the coach smoothly between side-ring (clear of oncoming pads),
+   * center-ring (for Coaching Drill demonstrations & lobby stance), and
+   * close sparring 'mitts' range for Live Coach Mitt Drills.
    */
-  public setPlacement(mode: 'side' | 'center', calibratedHeight: number): void {
+  public setPlacement(
+    mode: 'side' | 'center' | 'mitts',
+    calibratedHeight: number,
+    centerX = 0,
+    centerZ = 0
+  ): void {
     this.targetScale = THREE.MathUtils.clamp(calibratedHeight / 1.68, 0.82, 1.18);
-    if (mode === 'center') {
+    if (mode === 'mitts') {
+      this.targetPos.set(centerX, 0, centerZ - 1.24);
+      this.targetRotY = 0;
+      this.stanceRingMat.opacity = 0.56;
+      this.stagePoolMat.opacity = 0.36;
+    } else if (mode === 'center') {
       this.targetPos.set(0, 0, -2.18);
       this.targetRotY = 0;
       this.stanceRingMat.opacity = 0.62;
@@ -576,6 +904,133 @@ export class BoxingCoachAvatar {
     }
     this.leftTrail.reset();
     this.rightTrail.reset();
+  }
+
+  public setMittMode(enabled: boolean): void {
+    this.mittMode = enabled;
+    this.leftMitt.group.visible = enabled;
+    this.rightMitt.group.visible = enabled;
+    this.leftGloveShell.visible = !enabled;
+    this.rightGloveShell.visible = !enabled;
+    if (!enabled) {
+      this.activeMittHold = null;
+      this.activeCounterSwing = null;
+      this.counterSwingGroup.visible = false;
+      this.mittRecoilL.set(0, 0, 0);
+      this.mittRecoilR.set(0, 0, 0);
+      this.torsoRecoilYaw = 0;
+    } else {
+      this.activeDemo = null;
+      this._targetGloveL.copy(this._glovePosL);
+      this._targetGloveR.copy(this._glovePosR);
+    }
+    this.leftTrail.reset();
+    this.rightTrail.reset();
+  }
+
+  public setMittHold(state: CoachMittHoldState | null): void {
+    this.activeMittHold = state;
+    if (state) {
+      this.activeCounterSwing = null;
+    }
+  }
+
+  public setCounterSwing(state: CoachCounterSwingState | null): void {
+    this.activeCounterSwing = state;
+    if (state) {
+      this.activeMittHold = null;
+    }
+  }
+
+  public clearCounterSwing(): void {
+    this.activeCounterSwing = null;
+    this.counterSwingGroup.visible = false;
+  }
+
+  public triggerMittImpact(side: HandSide, speedMps: number, punchType: PunchType): void {
+    const scale = THREE.MathUtils.clamp(speedMps / 5.5, 0.45, 1.35);
+    const recoil = side === 'left' ? this.mittRecoilL : this.mittRecoilR;
+    const sign = side === 'left' ? -1 : 1;
+    if (punchType === 'hook') {
+      recoil.set(-sign * 0.14 * scale, 0.02 * scale, -0.09 * scale);
+      this.torsoRecoilYaw = -sign * 0.16 * scale;
+    } else if (punchType === 'uppercut') {
+      recoil.set(0, 0.16 * scale, -0.08 * scale);
+      this.torsoRecoilYaw = -sign * 0.08 * scale;
+    } else {
+      recoil.set(sign * 0.02 * scale, 0.02 * scale, -0.17 * scale);
+      this.torsoRecoilYaw = -sign * 0.14 * scale;
+    }
+  }
+
+  public getMittWorldPosition(side: HandSide, out: THREE.Vector3): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    const mitt = side === 'left' ? this.leftMitt : this.rightMitt;
+    return mitt.padBody.getWorldPosition(out);
+  }
+
+  private applyMittVisual(
+    side: HandSide,
+    mitt: FocusMittRig,
+    hold: CoachMittHoldState | null
+  ): void {
+    const active = hold !== null && hold.hand === side;
+    const sign = side === 'left' ? -1 : 1;
+    const baseColor = side === 'left' ? LEFT_COLOR : RIGHT_COLOR;
+
+    if (!active || !hold) {
+      mitt.padPivot.rotation.set(0, 0, 0);
+      mitt.group.scale.setScalar(0.86);
+      mitt.crown.visible = false;
+      mitt.timingRing.visible = false;
+      mitt.hookArrow.visible = false;
+      mitt.upperArrow.visible = false;
+      mitt.rimMat.color.setHex(0x475569);
+      mitt.rimMat.emissive.setHex(0x1e293b);
+      mitt.rimMat.emissiveIntensity = 0.14;
+      const idleKey = `${side}-straight-std-blind`;
+      if (mitt.lastKey !== idleKey) {
+        mitt.faceMat.map = this.getMittFaceTexture(side, 'straight', false, true);
+        mitt.faceMat.needsUpdate = true;
+        mitt.lastKey = idleKey;
+      }
+      return;
+    }
+
+    const key = `${side}-${hold.punchType}-${hold.power ? 'pwr' : 'std'}-${hold.blindNeutral ? 'blind' : 'vis'}`;
+    if (mitt.lastKey !== key) {
+      mitt.faceMat.map = this.getMittFaceTexture(side, hold.punchType, hold.power, hold.blindNeutral);
+      mitt.faceMat.needsUpdate = true;
+      mitt.lastKey = key;
+    }
+
+    if (hold.punchType === 'hook') {
+      mitt.padPivot.rotation.set(0, sign * 1.05, 0);
+    } else if (hold.punchType === 'uppercut') {
+      mitt.padPivot.rotation.set(0.96, 0, 0);
+    } else {
+      mitt.padPivot.rotation.set(0, 0, 0);
+    }
+
+    const popScale = (hold.power ? 1.12 : 1.0) * (0.9 + 0.1 * THREE.MathUtils.clamp(hold.transitionFrac, 0, 1));
+    mitt.group.scale.setScalar(popScale);
+
+    const rimHex = hold.power ? POWER_COLOR : hold.blindNeutral ? 0x64748b : baseColor;
+    mitt.rimMat.color.setHex(rimHex);
+    mitt.rimMat.emissive.setHex(rimHex);
+    mitt.rimMat.emissiveIntensity = hold.power ? 0.72 : hold.blindNeutral ? 0.2 : 0.48;
+
+    mitt.crown.visible = hold.power;
+    mitt.timingRing.visible = true;
+    const tFrac = THREE.MathUtils.clamp(hold.timerFrac, 0, 1);
+    mitt.timingRing.scale.setScalar(1.0 + tFrac * 0.75);
+    mitt.timingMat.color.setHex(hold.power ? POWER_COLOR : tFrac < 0.25 ? 0xf87171 : 0xf8fafc);
+    mitt.timingMat.opacity = 0.55 + (1 - tFrac) * 0.35;
+
+    const showArrow = !hold.blindNeutral;
+    mitt.arrowMat.color.setHex(hold.power ? POWER_COLOR : baseColor);
+    mitt.hookArrow.visible = showArrow && hold.punchType === 'hook';
+    mitt.upperArrow.visible = showArrow && hold.punchType === 'uppercut';
   }
 
   public playDemo(move: CoachDemoMove, slowMode = false): void {
@@ -642,11 +1097,11 @@ export class BoxingCoachAvatar {
     this.bootShadowR.position.set(this._footR.x, 0.009, this._footR.z);
 
     // Subtle rhythmic boxer bounce on the beat & natural stance guard yaw
-    const bounce = Math.sin(beatPhase * Math.PI * 2) * 0.022;
+    const bounce = Math.sin(beatPhase * Math.PI * 2) * (this.mittMode ? 0.012 : 0.022);
     const stanceYaw = THREE.MathUtils.lerp(0.1, -0.1, this.stanceBlend);
     let hipY = 0.9 + bounce;
     let hipX = 0;
-    let torsoYaw = stanceYaw + Math.sin(nowSec * 1.6) * 0.05;
+    let torsoYaw = this.mittMode ? 0 : stanceYaw + Math.sin(nowSec * 1.6) * 0.05;
     let torsoLeanZ = 0;
     let torsoLeanX = 0.06;
 
@@ -655,13 +1110,129 @@ export class BoxingCoachAvatar {
     const bobR = Math.sin(nowSec * 3.4 + 1.3) * 0.015;
     const leadZOffsetL = THREE.MathUtils.lerp(0.04, -0.02, this.stanceBlend);
     const leadZOffsetR = THREE.MathUtils.lerp(-0.02, 0.04, this.stanceBlend);
-    this._glovePosL.set(-0.22, 0.44 + bobL, 0.28 + leadZOffsetL);
-    this._glovePosR.set(0.22, 0.44 + bobR, 0.28 + leadZOffsetR);
-
     let glowL = 0.65;
     let glowR = 0.65;
 
-    if (this.activeDemo) {
+    if (this.mittMode) {
+      const recDecay = Math.exp(-13 * dt);
+      this.mittRecoilL.multiplyScalar(recDecay);
+      this.mittRecoilR.multiplyScalar(recDecay);
+      this.torsoRecoilYaw *= Math.exp(-10 * dt);
+
+      this._targetGloveL.set(-0.24, 0.42 + bobL, 0.26);
+      this._targetGloveR.set(0.24, 0.42 + bobR, 0.26);
+
+      if (this.activeCounterSwing) {
+        const cs = this.activeCounterSwing;
+        const p = THREE.MathUtils.clamp(cs.progress, 0, 1);
+        this.counterSwingGroup.visible = true;
+
+        const mainHex = cs.clipped ? 0xef4444 : cs.playerCleared ? 0x10b981 : 0xf59e0b;
+        const emissiveHex = cs.clipped ? 0xb91c1c : cs.playerCleared ? 0x059669 : 0xd97706;
+        const accentHex = cs.clipped ? 0xf87171 : cs.playerCleared ? 0x34d399 : 0xfbbf24;
+
+        if (this.lastSwingBadgeType !== cs.obstacleType) {
+          this.swingBadgeMat.map = this.getSwingBadgeTexture(cs.obstacleType);
+          this.swingBadgeMat.needsUpdate = true;
+          this.lastSwingBadgeType = cs.obstacleType;
+        }
+        this.swingBadgeMat.color.setHex(cs.clipped ? 0xfca5a5 : cs.playerCleared ? 0xa7f3d0 : 0xffffff);
+
+        if (cs.obstacleType === 'duck') {
+          this.duckBarGroup.visible = true;
+          this.slipBeamGroup.visible = false;
+          this.duckBarMat.color.setHex(mainHex);
+          this.duckBarMat.emissive.setHex(emissiveHex);
+          this.duckHaloMat.color.setHex(accentHex);
+
+          if (p < 0.48) {
+            const wp = p / 0.48;
+            const pulse = 0.22 + Math.sin(wp * Math.PI * 3) * 0.08;
+            this.duckHaloMat.opacity = pulse;
+            this._targetGloveR.set(0.58, 0.54, 0.35 + wp * 0.08);
+            torsoYaw = 0.25 * wp;
+            this.duckBarGroup.position.set(0.24 * (1 - wp), 0.58, 0.42 + wp * 0.22);
+          } else {
+            const sp = Math.min(1, (p - 0.48) / 0.37);
+            this.duckHaloMat.opacity = 0.34;
+            this._targetGloveR.set(0.58 - sp * 1.16, 0.54, 0.84);
+            torsoYaw = 0.25 - sp * 0.65;
+            this.duckBarGroup.position.set(0, 0.54, 0.84);
+          }
+          this.swingBadgeSprite.position.set(0, 0.78, 0.80);
+          glowR = 1.65;
+        } else {
+          this.duckBarGroup.visible = false;
+          this.slipBeamGroup.visible = true;
+          this.slipBeamMat.color.setHex(mainHex);
+          this.slipBeamMat.emissive.setHex(emissiveHex);
+          this.slipEdgesMat.color.setHex(accentHex);
+
+          const blockSign = cs.obstacleType === 'slip-left' ? 1 : -1;
+          const activeHand = blockSign === 1 ? this._targetGloveR : this._targetGloveL;
+          if (p < 0.48) {
+            const wp = p / 0.48;
+            activeHand.set(blockSign * 0.14, 0.52, 0.32 - wp * 0.08);
+            torsoYaw = blockSign * 0.22 * wp;
+            this.slipBeamMat.opacity = 0.2 + wp * 0.14;
+            this.slipBeamGroup.position.set(blockSign * 0.23, 0.50, 0.46 + wp * 0.14);
+          } else {
+            const sp = Math.min(1, (p - 0.48) / 0.30);
+            activeHand.set(blockSign * 0.14, 0.52, 0.24 + sp * 0.68);
+            torsoYaw = blockSign * (0.22 - sp * 0.48);
+            this.slipBeamMat.opacity = 0.42;
+            this.slipBeamGroup.position.set(blockSign * 0.23, 0.50, 0.56 + sp * 0.28);
+          }
+          this.swingBadgeSprite.position.set(blockSign * 0.23, 0.88, 0.72);
+          if (blockSign === 1) glowR = 1.65;
+          else glowL = 1.65;
+        }
+
+        this.applyMittVisual('left', this.leftMitt, null);
+        this.applyMittVisual('right', this.rightMitt, null);
+      } else {
+        this.counterSwingGroup.visible = false;
+        const hold = this.activeMittHold;
+        if (hold) {
+          const isLeft = hold.hand === 'left';
+          const sign = isLeft ? -1 : 1;
+          const target = isLeft ? this._targetGloveL : this._targetGloveR;
+          if (hold.punchType === 'hook') {
+            target.set(
+              sign * (hold.tier === 'head' ? 0.38 : 0.34),
+              hold.tier === 'head' ? 0.53 : 0.29,
+              hold.tier === 'head' ? 0.60 : 0.58
+            );
+          } else if (hold.punchType === 'uppercut') {
+            target.set(sign * 0.16, hold.tier === 'head' ? 0.48 : 0.29, 0.60);
+          } else {
+            target.set(
+              sign * (hold.tier === 'head' ? 0.17 : 0.16),
+              hold.tier === 'head' ? 0.54 : 0.28,
+              hold.tier === 'head' ? 0.62 : 0.60
+            );
+          }
+          torsoYaw = -sign * 0.12 + this.torsoRecoilYaw;
+          if (isLeft) glowL = hold.power ? 1.7 : 1.15;
+          else glowR = hold.power ? 1.7 : 1.15;
+        } else {
+          torsoYaw = this.torsoRecoilYaw;
+        }
+
+        this.applyMittVisual('left', this.leftMitt, hold);
+        this.applyMittVisual('right', this.rightMitt, hold);
+      }
+
+      const handLerp = 1 - Math.exp(-(this.activeCounterSwing ? 16 : 22) * dt);
+      this._glovePosL.lerp(this._targetGloveL, handLerp).add(this.mittRecoilL);
+      this._glovePosR.lerp(this._targetGloveR, handLerp).add(this.mittRecoilR);
+    } else {
+      this.counterSwingGroup.visible = false;
+      this._glovePosL.set(-0.22, 0.44 + bobL, 0.28 + leadZOffsetL);
+      this._glovePosR.set(0.22, 0.44 + bobR, 0.28 + leadZOffsetR);
+    }
+
+    if (!this.mittMode && this.activeDemo) {
       this.activeDemo.elapsed += dt;
       const t = Math.min(1, this.activeDemo.elapsed / this.activeDemo.duration);
       // Fast snap out, slight hold in slow demo mode, crisp return
@@ -746,7 +1317,7 @@ export class BoxingCoachAvatar {
       hipY += hop * 0.055;
       this.applyHighlightHex(POWER_COLOR);
 
-      if (this.celebration.kind === 'victory' || !this.activeDemo) {
+      if (!this.mittMode && (this.celebration.kind === 'victory' || !this.activeDemo)) {
         const pump = Math.sin(t * Math.PI * cycles * 2) * 0.08;
         this._glovePosL.set(-0.28, 0.72 + pump, 0.16);
         this._glovePosR.set(0.28, 0.72 + pump, 0.16);
