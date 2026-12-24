@@ -113,6 +113,9 @@
           <button id="btn-stop-round" type="button" class="ctrl-btn btn-danger hidden">
             End Round
           </button>
+          <button id="btn-topbar-lobby" type="button" class="ctrl-btn hidden" title="Return to Lobby / Game Mode Selection">
+            Lobby
+          </button>
         </div>
       </header>
 
@@ -355,7 +358,7 @@
               <span class="btn-title">Start Joy-Con Workout</span>
             </button>
             <button id="btn-done-joycon" type="button" class="btn-outline">
-              Back to Routines
+              Back to Lobby
             </button>
           </div>
         </div>
@@ -450,13 +453,20 @@
             <p id="sum-lifetime-note" class="lifetime-note"></p>
           </div>
 
-          <div class="summary-actions">
+          <div class="summary-actions summary-actions-3">
             <button id="btn-replay" type="button" class="btn-primary btn-vr">
-              <span class="btn-title">Punch Again</span>
+              <span class="btn-title">Replay</span>
+            </button>
+            <button id="btn-next-routine" type="button" class="btn-outline">
+              Next Workout
             </button>
             <button id="btn-back-lobby" type="button" class="btn-outline">
-              Change Routine
+              Back to Lobby
             </button>
+          </div>
+          <div class="modal-utility-row">
+            <button id="btn-sum-env" type="button" class="ctrl-btn">Arena: VR Gym</button>
+            <button id="btn-sum-calibrate" type="button" class="ctrl-btn">Calibrate · 1.68m</button>
           </div>
         </div>
       </section>
@@ -485,6 +495,7 @@
                 <button id="stats-mode-bar" type="button" class="stats-seg-btn active">Bar</button>
                 <button id="stats-mode-line" type="button" class="stats-seg-btn">Line</button>
               </div>
+              <button id="btn-stats-lobby" type="button" class="ctrl-btn hidden">Back to Lobby</button>
               <button id="btn-close-stats" type="button" class="ctrl-btn">Close</button>
             </div>
           </div>
@@ -554,7 +565,7 @@
         <div class="coach-hud-actions">
           <button id="btn-coach-demo" type="button" class="ctrl-btn">Show Again</button>
           <button id="btn-coach-skip" type="button" class="ctrl-btn">Skip</button>
-          <button id="btn-coach-exit" type="button" class="ctrl-btn btn-danger">Exit</button>
+          <button id="btn-coach-exit" type="button" class="ctrl-btn btn-danger" title="Return to Lobby / Game Mode Selection">Lobby</button>
         </div>
       </aside>
 
@@ -567,13 +578,20 @@
 
           <div id="coach-results-list" class="coach-results-list"></div>
 
-          <div class="summary-actions">
+          <div class="summary-actions summary-actions-3">
             <button id="btn-coach-again" type="button" class="btn-primary btn-mr">
-              <span class="btn-title">Drill Again</span>
+              <span class="btn-title">Replay Drill</span>
+            </button>
+            <button id="btn-coach-next-workout" type="button" class="btn-outline">
+              Next Workout
             </button>
             <button id="btn-coach-to-lobby" type="button" class="btn-outline">
               Back to Lobby
             </button>
+          </div>
+          <div class="modal-utility-row">
+            <button id="btn-coach-sum-env" type="button" class="ctrl-btn">Arena: VR Gym</button>
+            <button id="btn-coach-sum-calibrate" type="button" class="ctrl-btn">Calibrate · 1.68m</button>
           </div>
         </div>
       </section>
@@ -595,9 +613,13 @@
             <button id="btn-pause-end" type="button" class="btn-outline">
               End Round
             </button>
-            <button id="btn-pause-lobby" type="button" class="btn-outline">
-              Main Menu
+            <button id="btn-pause-lobby" type="button" class="btn-outline btn-outline-danger">
+              Back to Lobby
             </button>
+          </div>
+          <div class="modal-utility-row">
+            <button id="btn-pause-env" type="button" class="ctrl-btn">Arena: VR Gym</button>
+            <button id="btn-pause-calibrate" type="button" class="ctrl-btn">Calibrate · 1.68m</button>
           </div>
         </div>
       </section>

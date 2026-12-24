@@ -1,25 +1,73 @@
 import * as THREE from 'three';
-import type { EnvironmentMode, GamePhase, HeadPose, SessionStats } from './types';
+import type {
+  EnvironmentMode,
+  GamePhase,
+  HeadPose,
+  SessionStats,
+  WorkoutMode,
+  WorkoutRoutine,
+} from './types';
 
 export type SpatialActionId =
+  | 'resume'
   | 'restart'
+  | 'end-round'
+  | 'replay'
   | 'next-routine'
+  | 'back-to-lobby'
   | 'toggle-env'
   | 'calibrate'
-  | 'resume'
-  | 'main-menu';
+  | 'mode-runway'
+  | 'mode-mitt'
+  | 'mode-rift'
+  | 'start-coach'
+  | 'routine-0'
+  | 'routine-1'
+  | 'routine-2'
+  | 'routine-3'
+  | 'start-workout'
+  | 'exit-xr';
 
 interface SpatialButton {
   id: SpatialActionId;
   mesh: THREE.Mesh;
   material: THREE.MeshBasicMaterial;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  texture: THREE.CanvasTexture;
+  accent: string;
   label: string;
+  sublabel?: string;
+  active: boolean;
+  primaryFill: boolean;
+}
+
+interface SpatialButtonDef {
+  id: SpatialActionId;
+  label: string;
+  sublabel?: string;
+  x: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  accent: string;
+  primaryFill?: boolean;
 }
 
 export interface SpatialButtonHit {
   id: SpatialActionId;
   point: THREE.Vector3;
   distance: number;
+}
+
+export interface SpatialMenuSyncOptions {
+  selectedMode: WorkoutMode;
+  modeRoutines: WorkoutRoutine[];
+  selectedRoutineId: string;
+  envMode: EnvironmentMode;
+  calibratedHeightM: number;
+  pausedFromCoaching: boolean;
+  summaryKind: 'workout' | 'coaching';
 }
 
 export class SpatialHud {
@@ -30,13 +78,16 @@ export class SpatialHud {
   private readonly texture: THREE.CanvasTexture;
   private readonly boardMesh: THREE.Mesh;
 
-  private readonly menuActionGroup = new THREE.Group();
+  private readonly lobbyActionGroup = new THREE.Group();
+  private readonly summaryActionGroup = new THREE.Group();
   private readonly pauseActionGroup = new THREE.Group();
-  private readonly menuButtons: SpatialButton[] = [];
+  private readonly lobbyButtons: SpatialButton[] = [];
+  private readonly summaryButtons: SpatialButton[] = [];
   private readonly pauseButtons: SpatialButton[] = [];
   private readonly raycaster = new THREE.Raycaster();
 
   private lastRedrawTime = 0;
+  private lastMenuSyncKey = '';
   public onSpatialAction?: (action: SpatialActionId) => void;
 
   constructor(scene: THREE.Scene) {
@@ -60,77 +111,338 @@ export class SpatialHud {
     this.root.add(this.boardMesh);
 
     this.buildSpatialActionButtons();
-    this.root.add(this.menuActionGroup, this.pauseActionGroup);
+    this.root.add(this.lobbyActionGroup, this.summaryActionGroup, this.pauseActionGroup);
+    this.lobbyActionGroup.visible = false;
+    this.summaryActionGroup.visible = false;
     this.pauseActionGroup.visible = false;
     this.root.position.set(0, 2.22, -3.35);
 
     scene.add(this.root);
   }
 
+  private redrawButton(btn: SpatialButton): void {
+    const cx = btn.ctx;
+    const w = btn.canvas.width;
+    const h = btn.canvas.height;
+    cx.clearRect(0, 0, w, h);
+
+    cx.beginPath();
+    cx.roundRect(6, 6, w - 12, h - 12, 16);
+    cx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    cx.fill();
+
+    if (btn.active) {
+      cx.fillStyle = `${btn.accent}44`;
+      cx.fill();
+    } else if (btn.primaryFill) {
+      cx.fillStyle = `${btn.accent}2e`;
+      cx.fill();
+    }
+
+    cx.strokeStyle = btn.accent;
+    cx.lineWidth = btn.active ? 7 : 5;
+    cx.stroke();
+
+    cx.textAlign = 'center';
+    cx.textBaseline = 'middle';
+
+    if (btn.sublabel) {
+      cx.fillStyle = '#f8fafc';
+      cx.font = '800 22px system-ui, sans-serif';
+      cx.fillText(btn.label, w / 2, 35, w - 34);
+
+      cx.fillStyle = btn.active ? '#fde047' : '#cbd5e1';
+      cx.font = '700 15px system-ui, sans-serif';
+      cx.fillText(btn.sublabel, w / 2, 66, w - 34);
+    } else {
+      cx.fillStyle = '#f8fafc';
+      cx.font = '800 24px system-ui, sans-serif';
+      cx.fillText(btn.label, w / 2, 49, w - 34);
+    }
+
+    btn.texture.needsUpdate = true;
+  }
+
   private createButtonRow(
     group: THREE.Group,
     targetList: SpatialButton[],
-    defs: Array<{ id: SpatialActionId; label: string; x: number; accent: string }>
+    defs: SpatialButtonDef[]
   ): void {
     for (const def of defs) {
       const c = document.createElement('canvas');
       c.width = 320;
       c.height = 96;
       const cx = c.getContext('2d')!;
-      cx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-      cx.beginPath();
-      cx.roundRect(6, 6, 308, 84, 16);
-      cx.fill();
-      cx.strokeStyle = def.accent;
-      cx.lineWidth = 5;
-      cx.stroke();
-
-      cx.fillStyle = '#f8fafc';
-      cx.font = '800 25px system-ui, sans-serif';
-      cx.textAlign = 'center';
-      cx.textBaseline = 'middle';
-      cx.fillText(def.label, 160, 49);
-
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
-      const geo = new THREE.PlaneGeometry(0.4, 0.12);
+      const geo = new THREE.PlaneGeometry(def.width ?? 0.4, def.height ?? 0.12);
       const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false });
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(def.x, -0.47, 0.08);
+      mesh.position.set(def.x, def.y ?? -0.47, 0.08);
       group.add(mesh);
-      targetList.push({ id: def.id, mesh, material: mat, label: def.label });
+
+      const btn: SpatialButton = {
+        id: def.id,
+        mesh,
+        material: mat,
+        canvas: c,
+        ctx: cx,
+        texture: tex,
+        accent: def.accent,
+        label: def.label,
+        sublabel: def.sublabel,
+        active: false,
+        primaryFill: Boolean(def.primaryFill),
+      };
+      this.redrawButton(btn);
+      targetList.push(btn);
     }
   }
 
   /**
-   * Builds 3D clickable buttons suspended in front of the player between rounds or when paused in XR
-   * so Meta Quest 3 players never have to remove their headset to resume, replay, or return to menu.
+   * Builds 3D clickable button rows suspended in front of the player in Lobby, Pause, and Summary
+   * states so Meta Quest 3 players can switch modes/routines, resume, replay, or return to Lobby
+   * without removing their headset.
    */
   private buildSpatialActionButtons(): void {
-    this.createButtonRow(this.menuActionGroup, this.menuButtons, [
-      { id: 'restart', label: 'START / REPLAY', x: -0.66, accent: '#0ea5e9' },
-      { id: 'next-routine', label: 'NEXT WORKOUT', x: -0.22, accent: '#f97316' },
-      { id: 'toggle-env', label: 'MR / VR ARENA', x: 0.22, accent: '#eab308' },
-      { id: 'calibrate', label: 'CALIBRATE HEIGHT', x: 0.66, accent: '#34d399' },
+    // Pause: Row 1 (primary actions) + Row 2 (utility actions)
+    this.createButtonRow(this.pauseActionGroup, this.pauseButtons, [
+      { id: 'resume', label: 'RESUME', x: -0.66, y: -0.47, accent: '#34d399', primaryFill: true },
+      { id: 'restart', label: 'RESTART', x: -0.22, y: -0.47, accent: '#0ea5e9' },
+      { id: 'end-round', label: 'END ROUND', x: 0.22, y: -0.47, accent: '#f97316' },
+      { id: 'back-to-lobby', label: 'BACK TO LOBBY', x: 0.66, y: -0.47, accent: '#f43f5e' },
+      {
+        id: 'toggle-env',
+        label: 'MR / VR ARENA',
+        sublabel: 'VR STUDIO',
+        x: -0.27,
+        y: -0.62,
+        width: 0.48,
+        height: 0.11,
+        accent: '#eab308',
+      },
+      {
+        id: 'calibrate',
+        label: 'CALIBRATE HEIGHT',
+        sublabel: '1.68m',
+        x: 0.27,
+        y: -0.62,
+        width: 0.48,
+        height: 0.11,
+        accent: '#34d399',
+      },
     ]);
 
-    this.createButtonRow(this.pauseActionGroup, this.pauseButtons, [
-      { id: 'resume', label: 'RESUME', x: -0.66, accent: '#34d399' },
-      { id: 'restart', label: 'RESTART', x: -0.22, accent: '#0ea5e9' },
-      { id: 'toggle-env', label: 'MR / VR ARENA', x: 0.22, accent: '#eab308' },
-      { id: 'main-menu', label: 'MAIN MENU', x: 0.66, accent: '#f43f5e' },
+    // Summary: Row 1 (primary actions) + Row 2 (utility actions)
+    this.createButtonRow(this.summaryActionGroup, this.summaryButtons, [
+      {
+        id: 'replay',
+        label: 'REPLAY',
+        x: -0.56,
+        y: -0.47,
+        width: 0.5,
+        height: 0.12,
+        accent: '#0ea5e9',
+        primaryFill: true,
+      },
+      {
+        id: 'next-routine',
+        label: 'NEXT WORKOUT',
+        x: 0,
+        y: -0.47,
+        width: 0.5,
+        height: 0.12,
+        accent: '#f97316',
+      },
+      {
+        id: 'back-to-lobby',
+        label: 'BACK TO LOBBY',
+        x: 0.56,
+        y: -0.47,
+        width: 0.5,
+        height: 0.12,
+        accent: '#f43f5e',
+      },
+      {
+        id: 'toggle-env',
+        label: 'MR / VR ARENA',
+        sublabel: 'VR STUDIO',
+        x: -0.27,
+        y: -0.62,
+        width: 0.48,
+        height: 0.11,
+        accent: '#eab308',
+      },
+      {
+        id: 'calibrate',
+        label: 'CALIBRATE HEIGHT',
+        sublabel: '1.68m',
+        x: 0.27,
+        y: -0.62,
+        width: 0.48,
+        height: 0.11,
+        accent: '#34d399',
+      },
     ]);
+
+    // Lobby: Row 1 (Game Modes) + Row 2 (Routines for selected mode) + Row 3 (Launch & Utility)
+    this.createButtonRow(this.lobbyActionGroup, this.lobbyButtons, [
+      { id: 'mode-runway', label: 'RUNWAY', x: -0.66, y: -0.47, width: 0.4, height: 0.115, accent: '#0ea5e9' },
+      { id: 'mode-mitt', label: 'MITT DRILLS', x: -0.22, y: -0.47, width: 0.4, height: 0.115, accent: '#eab308' },
+      { id: 'mode-rift', label: 'FANTASY RIFT', x: 0.22, y: -0.47, width: 0.4, height: 0.115, accent: '#a855f7' },
+      { id: 'start-coach', label: 'COACH DRILL', x: 0.66, y: -0.47, width: 0.4, height: 0.115, accent: '#34d399' },
+
+      { id: 'routine-0', label: 'ROUTINE 1', x: -0.66, y: -0.605, width: 0.4, height: 0.115, accent: '#38bdf8' },
+      { id: 'routine-1', label: 'ROUTINE 2', x: -0.22, y: -0.605, width: 0.4, height: 0.115, accent: '#38bdf8' },
+      { id: 'routine-2', label: 'ROUTINE 3', x: 0.22, y: -0.605, width: 0.4, height: 0.115, accent: '#38bdf8' },
+      { id: 'routine-3', label: 'ROUTINE 4', x: 0.66, y: -0.605, width: 0.4, height: 0.115, accent: '#38bdf8' },
+
+      {
+        id: 'start-workout',
+        label: 'START WORKOUT',
+        x: -0.66,
+        y: -0.74,
+        width: 0.4,
+        height: 0.115,
+        accent: '#34d399',
+        primaryFill: true,
+      },
+      {
+        id: 'toggle-env',
+        label: 'MR / VR ARENA',
+        sublabel: 'VR STUDIO',
+        x: -0.22,
+        y: -0.74,
+        width: 0.4,
+        height: 0.115,
+        accent: '#eab308',
+      },
+      {
+        id: 'calibrate',
+        label: 'CALIBRATE HEIGHT',
+        sublabel: '1.68m',
+        x: 0.22,
+        y: -0.74,
+        width: 0.4,
+        height: 0.115,
+        accent: '#38bdf8',
+      },
+      {
+        id: 'exit-xr',
+        label: 'EXIT XR',
+        x: 0.66,
+        y: -0.74,
+        width: 0.4,
+        height: 0.115,
+        accent: '#f43f5e',
+      },
+    ]);
+  }
+
+  private formatRoutineMeta(routine: WorkoutRoutine): string {
+    if (routine.durationSeconds <= 0) {
+      return `${routine.bpm} BPM · ENDLESS`;
+    }
+    return `${routine.bpm} BPM · ${routine.durationSeconds}s`;
+  }
+
+  /**
+   * Updates dynamic labels, sublabels, and active highlights across all XR menu button sets.
+   * Cached by key so button canvases only redraw when state actually changes.
+   */
+  public syncMenuState(opts: SpatialMenuSyncOptions): void {
+    const routineKey = opts.modeRoutines.map((r) => r.id).join(',');
+    const heightStr = `${opts.calibratedHeightM.toFixed(2)}m`;
+    const key = [
+      opts.selectedMode,
+      routineKey,
+      opts.selectedRoutineId,
+      opts.envMode,
+      heightStr,
+      opts.pausedFromCoaching ? 'pc' : 'pw',
+      opts.summaryKind,
+    ].join('|');
+
+    if (key === this.lastMenuSyncKey) return;
+    this.lastMenuSyncKey = key;
+
+    const envSub = opts.envMode === 'passthrough' ? 'MR PASSTHROUGH' : 'VR STUDIO';
+    const modeAccent =
+      opts.selectedMode === 'mitt-drill'
+        ? '#eab308'
+        : opts.selectedMode === 'rift-combat'
+          ? '#a855f7'
+          : '#38bdf8';
+
+    for (const btn of this.pauseButtons) {
+      if (btn.id === 'end-round') {
+        btn.label = opts.pausedFromCoaching ? 'END DRILL' : 'END ROUND';
+        this.redrawButton(btn);
+      } else if (btn.id === 'toggle-env') {
+        btn.sublabel = envSub;
+        this.redrawButton(btn);
+      } else if (btn.id === 'calibrate') {
+        btn.sublabel = heightStr;
+        this.redrawButton(btn);
+      }
+    }
+
+    for (const btn of this.summaryButtons) {
+      if (btn.id === 'replay') {
+        btn.label = opts.summaryKind === 'coaching' ? 'REPLAY DRILL' : 'REPLAY';
+        this.redrawButton(btn);
+      } else if (btn.id === 'toggle-env') {
+        btn.sublabel = envSub;
+        this.redrawButton(btn);
+      } else if (btn.id === 'calibrate') {
+        btn.sublabel = heightStr;
+        this.redrawButton(btn);
+      }
+    }
+
+    for (const btn of this.lobbyButtons) {
+      if (btn.id === 'mode-runway') {
+        btn.active = opts.selectedMode === 'runway';
+        this.redrawButton(btn);
+      } else if (btn.id === 'mode-mitt') {
+        btn.active = opts.selectedMode === 'mitt-drill';
+        this.redrawButton(btn);
+      } else if (btn.id === 'mode-rift') {
+        btn.active = opts.selectedMode === 'rift-combat';
+        this.redrawButton(btn);
+      } else if (btn.id.startsWith('routine-')) {
+        const idx = Number(btn.id.slice('routine-'.length));
+        const routine = opts.modeRoutines[idx];
+        if (routine) {
+          btn.mesh.visible = true;
+          btn.label = routine.name.toUpperCase();
+          btn.sublabel = this.formatRoutineMeta(routine);
+          btn.accent = modeAccent;
+          btn.active = routine.id === opts.selectedRoutineId;
+          this.redrawButton(btn);
+        } else {
+          btn.mesh.visible = false;
+        }
+      } else if (btn.id === 'toggle-env') {
+        btn.sublabel = envSub;
+        this.redrawButton(btn);
+      } else if (btn.id === 'calibrate') {
+        btn.sublabel = heightStr;
+        this.redrawButton(btn);
+      }
+    }
   }
 
   private getActiveButtonSet(): SpatialButton[] | null {
     if (this.pauseActionGroup.visible) return this.pauseButtons;
-    if (this.menuActionGroup.visible) return this.menuButtons;
+    if (this.summaryActionGroup.visible) return this.summaryButtons;
+    if (this.lobbyActionGroup.visible) return this.lobbyButtons.filter((b) => b.mesh.visible);
     return null;
   }
 
   public raycastButtons(rayOrigin: THREE.Vector3, rayDir: THREE.Vector3): SpatialButtonHit | null {
     const activeButtons = this.getActiveButtonSet();
-    if (!activeButtons) return null;
+    if (!activeButtons || activeButtons.length === 0) return null;
     this.raycaster.set(rayOrigin, rayDir);
     const meshes = activeButtons.map((b) => b.mesh);
     const hits = this.raycaster.intersectObjects(meshes, false);
@@ -147,12 +459,12 @@ export class SpatialHud {
 
   public setHoveredButtons(hoveredIds: ReadonlySet<SpatialActionId>): void {
     const activeButtons = this.getActiveButtonSet();
-    for (const btn of [...this.menuButtons, ...this.pauseButtons]) {
+    for (const btn of [...this.lobbyButtons, ...this.summaryButtons, ...this.pauseButtons]) {
       const hovered = Boolean(activeButtons?.includes(btn) && hoveredIds.has(btn.id));
-      const targetScale = hovered ? 1.08 : 1.0;
+      const targetScale = hovered ? 1.07 : 1.0;
       btn.mesh.scale.set(targetScale, targetScale, 1);
       btn.material.color.setHex(hovered ? 0xfffbeb : 0xffffff);
-      btn.material.opacity = hovered ? 1.0 : 0.9;
+      btn.material.opacity = hovered ? 1.0 : 0.92;
     }
   }
 
@@ -177,7 +489,8 @@ export class SpatialHud {
     sitFit = false,
     streakDays = 0,
     handTracking = false,
-    pinchHoldProgress = 0
+    pinchHoldProgress = 0,
+    summaryBannerOverride?: string
   ): void {
     // Anchor HUD height gently above player's calibrated standing line of sight
     this.root.position.set(
@@ -186,9 +499,10 @@ export class SpatialHud {
       -3.25
     );
 
-    // Show interactive 3D XR buttons when in XR (pause row when paused, menu row in lobby/summary)
+    // Show interactive 3D XR buttons when in XR (pause, summary, or lobby rows)
     this.pauseActionGroup.visible = inXr && phase === 'paused';
-    this.menuActionGroup.visible = inXr && (phase === 'lobby' || phase === 'summary');
+    this.summaryActionGroup.visible = inXr && phase === 'summary';
+    this.lobbyActionGroup.visible = inXr && phase === 'lobby';
 
     // Redraw canvas texture at ~20 FPS for crisp telemetry with minimal GPU upload overhead
     if (nowSec - this.lastRedrawTime < 0.05) return;
@@ -204,7 +518,8 @@ export class SpatialHud {
       sitFit,
       streakDays,
       handTracking,
-      pinchHoldProgress
+      pinchHoldProgress,
+      summaryBannerOverride
     );
     this.texture.needsUpdate = true;
   }
@@ -219,7 +534,8 @@ export class SpatialHud {
     sitFit: boolean,
     streakDays: number,
     handTracking = false,
-    pinchHoldProgress = 0
+    pinchHoldProgress = 0,
+    summaryBannerOverride?: string
   ): void {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, 1024, 360);
@@ -312,20 +628,24 @@ export class SpatialHud {
     ctx.fill();
 
     let bannerText = stats.currentCallout || 'HANDS UP · CHIN TUCKED · HIT ON THE BEAT';
-    if (pinchHoldProgress > 0.1) {
+    if (pinchHoldProgress > 0.05) {
       const pct = Math.min(100, Math.round(pinchHoldProgress * 100));
       const actionWord = phase === 'paused' ? 'RESUME' : 'PAUSE';
-      bannerText = `HOLD LEFT PINCH TO ${actionWord}  ·  ${pct}%`;
+      bannerText = `HOLD RAISED L-PINCH TO ${actionWord}  ·  ${pct}%`;
     } else if (phase === 'summary') {
-      const acc =
-        stats.targetsTotal > 0
-          ? Math.round((stats.targetsHit / stats.targetsTotal) * 100)
-          : 100;
-      bannerText = `ROUND COMPLETE!  ACCURACY ${acc}%  ·  MAX STREAK ${stats.maxCombo}  ·  PEAK ${stats.peakSpeedMps.toFixed(1)} m/s`;
+      if (summaryBannerOverride) {
+        bannerText = summaryBannerOverride;
+      } else {
+        const acc =
+          stats.targetsTotal > 0
+            ? Math.round((stats.targetsHit / stats.targetsTotal) * 100)
+            : 100;
+        bannerText = `ROUND COMPLETE!  ACCURACY ${acc}%  ·  MAX STREAK ${stats.maxCombo}  ·  PEAK ${stats.peakSpeedMps.toFixed(1)} m/s`;
+      }
     } else if (phase === 'paused') {
-      bannerText = 'PAUSED  ·  POINT & SELECT TO RESUME OR EXIT';
+      bannerText = 'PAUSED  ·  POINT & SELECT TO RESUME, RESTART, OR RETURN TO LOBBY';
     } else if (phase === 'lobby') {
-      bannerText = 'READY IN STANCE · START WORKOUT OR LAUNCH QUEST 3 XR';
+      bannerText = `LOBBY · ${routineName.toUpperCase()}  ·  PICK MODE & ROUTINE OR START`;
     }
 
     ctx.fillStyle = '#fde047';
@@ -333,8 +653,8 @@ export class SpatialHud {
     ctx.textAlign = 'center';
     ctx.fillText(bannerText, 512, 251, 888);
 
-    // Subtle fill progress bar along bottom edge of banner while holding left pinch
-    if (pinchHoldProgress > 0.1) {
+    // Subtle fill progress bar along bottom edge of banner while holding raised left pinch
+    if (pinchHoldProgress > 0.05) {
       ctx.fillStyle = '#34d399';
       ctx.beginPath();
       ctx.roundRect(44, 266, Math.round(936 * Math.min(1, pinchHoldProgress)), 8, 4);
@@ -349,9 +669,9 @@ export class SpatialHud {
       stats.lastSpeedMps > 0
         ? `LAST STRIKE: ${stats.lastSpeedMps.toFixed(1)} m/s (${stats.lastPowerPct}% POWER)`
         : handTracking
-          ? 'HANDS · HOLD LEFT PINCH 1s TO PAUSE'
+          ? 'HANDS · RAISE L-HAND ABOVE EYES & PINCH 1.5s TO PAUSE'
           : 'PUNCH VELOCITY TELEMETRY ACTIVE';
-    ctx.fillText(punchInfo, 48, 316, 520);
+    ctx.fillText(punchInfo, 48, 316, 540);
 
     ctx.textAlign = 'right';
     let stanceLabel = 'HEAD: CENTER GUARD';

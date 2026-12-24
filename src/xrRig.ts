@@ -147,12 +147,14 @@ export class QuestBoxingRig {
   private xrCalibrateTimer = -1;
   private recalibrateBtnCooldown = 0;
   private pauseBtnCooldown = 0;
+  private pinchPauseEnabled = false;
   private leftPinchHoldSec = 0;
   private leftPinchLatched = false;
   private readonly _tmpJointA = new THREE.Vector3();
   private readonly _tmpJointB = new THREE.Vector3();
+  private readonly _tmpJointC = new THREE.Vector3();
 
-  public static readonly PINCH_HOLD_DURATION_SEC = 1.0;
+  public static readonly PINCH_HOLD_DURATION_SEC = 1.5;
 
   public onCalibrated?: (heightMeters: number) => void;
   public onPauseRequested?: () => void;
@@ -275,6 +277,14 @@ export class QuestBoxingRig {
       if (slot.isHand) return true;
     }
     return false;
+  }
+
+  public setPinchPauseEnabled(enabled: boolean): void {
+    this.pinchPauseEnabled = enabled;
+    if (!enabled) {
+      this.leftPinchHoldSec = 0;
+      this.leftPinchLatched = false;
+    }
   }
 
   public getLeftPinchHoldProgress(): number {
@@ -975,9 +985,9 @@ export class QuestBoxingRig {
             }
           }
 
-          // Bare-hand pause gesture: steady left-hand thumb-index pinch held for 1.0s
-          // (uses left hand to avoid conflicting with Quest OS right-hand Meta gesture)
-          if (slot.side === 'left') {
+          // Bare-hand pause gesture: raised, upright, steady left-hand thumb-index pinch held for 1.5s
+          // (above eye level so natural guard/boxing poses never trigger it; left hand avoids Quest OS Meta gesture)
+          if (slot.side === 'left' && this.pinchPauseEnabled) {
             const thumbTip = handSpace.joints['thumb-tip'];
             const indexTip = handSpace.joints['index-finger-tip'];
             if (thumbTip?.visible && indexTip?.visible) {
@@ -985,9 +995,23 @@ export class QuestBoxingRig {
               thumbTip.getWorldPosition(this._tmpJointA);
               indexTip.getWorldPosition(this._tmpJointB);
               const pinchDist = this._tmpJointA.distanceTo(this._tmpJointB);
-              const isSteady = this.gloves.left.speed < 0.9;
+              const pinchMidY = (this._tmpJointA.y + this._tmpJointB.y) * 0.5;
+              const headY = this.head.position.y;
+              const isHolding = this.leftPinchHoldSec > 0.05;
 
-              if (pinchDist <= 0.028 && isSteady) {
+              const pinchOk = pinchDist <= (isHolding ? 0.03 : 0.024);
+              const raisedOk = pinchMidY >= headY + (isHolding ? 0.05 : 0.08);
+              let uprightOk = true;
+              const wrist = handSpace.joints['wrist'];
+              if (wrist?.visible) {
+                wrist.getWorldPosition(this._tmpJointC);
+                uprightOk =
+                  this._tmpJointC.y >= headY - (isHolding ? 0.11 : 0.08) &&
+                  pinchMidY >= this._tmpJointC.y + 0.03;
+              }
+              const steadyOk = this.gloves.left.speed < (isHolding ? 0.65 : 0.5);
+
+              if (pinchOk && raisedOk && uprightOk && steadyOk) {
                 if (!this.leftPinchLatched && this.pauseBtnCooldown <= 0) {
                   this.leftPinchHoldSec += dt;
                   if (this.leftPinchHoldSec >= QuestBoxingRig.PINCH_HOLD_DURATION_SEC) {
@@ -997,11 +1021,11 @@ export class QuestBoxingRig {
                     this.onPauseRequested?.();
                   }
                 }
-              } else if (pinchDist > 0.042) {
+              } else if (pinchDist > 0.042 || pinchMidY < headY + 0.02) {
                 this.leftPinchLatched = false;
                 this.leftPinchHoldSec = 0;
               } else {
-                this.leftPinchHoldSec = 0;
+                this.leftPinchHoldSec = Math.max(0, this.leftPinchHoldSec - dt * 3.5);
               }
             }
           }

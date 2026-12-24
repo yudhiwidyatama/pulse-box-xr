@@ -15,8 +15,12 @@ This document captures the current functional and technical requirements for **P
 | **PC Desktop / Touch** | Keyboard, Mouse, On-Screen Action Bar, AI Auto-Coach | `F`/`J` straights, `D`/`K` hooks, `C`/`M` uppercuts, `Space`/`S`/`↓` squat, `Q`/`E` slip, `R` calibrate |
 
 ### XR Menu Pointer Requirement
-- During active boxing (`countdown`, `playing`), XR controllers render as **3D boxing gloves**.
-- During non-boxing XR states (`lobby`, `summary`, `paused`), gloves automatically hide and controllers switch to **4.5 m laser pointers** with emitter tips, hit-clamped beams, glowing reticle dots, and hover highlights on the 3D spatial HUD buttons (`START / REPLAY`, `NEXT WORKOUT`, `MR / VR ARENA`, `CALIBRATE HEIGHT`).
+- During active boxing (`countdown`, `playing`, `coaching`), XR controllers render as **3D boxing gloves**.
+- During non-boxing XR states (`lobby`, `summary`, `paused`), gloves automatically hide and controllers switch to **4.5 m laser pointers** with emitter tips, hit-clamped beams, glowing reticle dots, and hover highlights on the 3D spatial HUD buttons:
+  - **Lobby:** Game mode tabs (`RUNWAY`, `MITT DRILLS`, `FANTASY RIFT`, `COACH DRILL`), routine selector row, `START WORKOUT`, `MR / VR ARENA`, `CALIBRATE HEIGHT`, and `EXIT XR`.
+  - **Paused:** `RESUME`, `RESTART`, `END ROUND` / `END DRILL`, `BACK TO LOBBY`, plus `MR / VR ARENA` and `CALIBRATE HEIGHT`.
+  - **Summary:** `REPLAY` / `REPLAY DRILL`, `NEXT WORKOUT`, `BACK TO LOBBY`, plus `MR / VR ARENA` and `CALIBRATE HEIGHT`.
+- **Pause Controls:** `P` / `Esc` (desktop), `X`/`A` (Quest Touch Plus), `Plus`/`Start` (Switch Joy-Con in both WebHID and Gamepad modes), or a **raised, upright, steady left-hand thumb-index pinch above eye level held for 1.5 s** (Quest bare-hand tracking).
 
 ---
 

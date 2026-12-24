@@ -93,6 +93,8 @@ interface HidControllerEntry {
   packetCounter: number;
   rumbleStopTimer: number | null;
   imu: ImuTrackerState;
+  prevSharedBtns: number;
+  btnCooldownUntilMs: number;
 }
 
 function sleepMs(ms: number): Promise<void> {
@@ -321,6 +323,8 @@ export class JoyConManager {
       packetCounter: 0,
       rumbleStopTimer: null,
       imu: createImuTracker(),
+      prevSharedBtns: 0,
+      btnCooldownUntilMs: 0,
     };
     this.hidControllers.set(side, entry);
 
@@ -496,13 +500,20 @@ export class JoyConManager {
       tel.slipDir = 0;
     }
 
-    // Plus / Minus / Home quick actions
-    if ((sharedBtns & 0x02) !== 0 || (sharedBtns & 0x01) !== 0) {
-      // Debounce calibrate / start
+    // Plus (0x02) -> Pause/Start, Minus (0x01) -> Calibrate (rising edge, separate cooldown from IMU)
+    const prevShared = entry.prevSharedBtns;
+    entry.prevSharedBtns = sharedBtns;
+    const plusJustPressed = (sharedBtns & 0x02) !== 0 && (prevShared & 0x02) === 0;
+    const minusJustPressed = (sharedBtns & 0x01) !== 0 && (prevShared & 0x01) === 0;
+    if (plusJustPressed || minusJustPressed) {
       const now = performance.now();
-      if (now - entry.imu.cooldownUntilMs > 400) {
-        entry.imu.cooldownUntilMs = now + 250;
-        this.onCalibrateRequested?.();
+      if (now >= entry.btnCooldownUntilMs) {
+        entry.btnCooldownUntilMs = now + 350;
+        if (plusJustPressed) {
+          this.onPauseOrStartRequested?.();
+        } else if (minusJustPressed) {
+          this.onCalibrateRequested?.();
+        }
       }
     }
 
