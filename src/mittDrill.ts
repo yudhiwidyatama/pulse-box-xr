@@ -224,6 +224,16 @@ function distSqPointToSegment(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vecto
   return dx * dx + dy * dy + dz * dz;
 }
 
+const MITT_HIT_RADIUS = 0.215;
+const MITT_POWER_HIT_RADIUS = 0.235;
+const WRONG_HAND_RADIUS_SCALE = 0.78;
+const PASSIVE_CONTACT_MIN_SPEED = 0.85;
+const MIN_ACTIVE_PUNCH_SPEED = 1.55;
+const WRONG_HAND_MIN_SPEED = 2.0;
+const MIN_CLOSING_SPEED = 0.65;
+const WRONG_HAND_MIN_CLOSING_SPEED = 1.35;
+const WRONG_HAND_GRACE_SEC = 0.16;
+
 export class MittDrillManager {
   private readonly coachAvatar: BoxingCoachAvatar;
 
@@ -250,9 +260,14 @@ export class MittDrillManager {
 
   private readonly rearmLocked: Record<HandSide, boolean> = { left: false, right: false };
   private readonly rearmTimer: Record<HandSide, number> = { left: 0, right: 0 };
+  private mittActiveElapsedSec = 0;
+  private needsActivationCheck = false;
 
   private readonly _mittPos = new THREE.Vector3();
   private readonly _tmpPos = new THREE.Vector3();
+  private readonly _relA = new THREE.Vector3();
+  private readonly _relB = new THREE.Vector3();
+  private readonly _toMitt = new THREE.Vector3();
 
   public onTargetHit?: (result: PunchResult) => void;
   public onTargetMiss?: (hand: HandSide, punchType: PunchType, pos: THREE.Vector3) => void;
@@ -278,6 +293,8 @@ export class MittDrillManager {
     this.rearmLocked.right = false;
     this.rearmTimer.left = 0;
     this.rearmTimer.right = 0;
+    this.mittActiveElapsedSec = 0;
+    this.needsActivationCheck = false;
     this.coachAvatar.setMittHold(null);
     this.coachAvatar.clearCounterSwing();
     this.queueNextCombo(0);
@@ -297,6 +314,8 @@ export class MittDrillManager {
     this.rearmLocked.right = false;
     this.rearmTimer.left = 0;
     this.rearmTimer.right = 0;
+    this.mittActiveElapsedSec = 0;
+    this.needsActivationCheck = false;
     this.coachAvatar.setMittHold(null);
     this.coachAvatar.clearCounterSwing();
   }
@@ -574,6 +593,8 @@ export class MittDrillManager {
       if (this.stateTimer <= 0) {
         this.subState = 'mitt-active';
         this.stateTimer = this.currentReactionWindowSec;
+        this.mittActiveElapsedSec = 0;
+        this.needsActivationCheck = true;
         this.lastHand = step.hand;
         this.onMittPop?.(step.power);
         if (step.isCounterFinisher) {
@@ -700,9 +721,28 @@ export class MittDrillManager {
       step.hand &&
       step.punchType;
 
-    const hitRadius = step && step.power ? 0.285 : 0.255;
+    const hitRadius = step && step.power ? MITT_POWER_HIT_RADIUS : MITT_HIT_RADIUS;
     if (hasActivePunchMitt && step.hand) {
       this.coachAvatar.getMittWorldPosition(step.hand, this._mittPos);
+      this.mittActiveElapsedSec += dt;
+
+      // Prevent a hand already overlapping a newly popped mitt from firing accidental contact
+      if (this.needsActivationCheck) {
+        this.needsActivationCheck = false;
+        for (const side of ['left', 'right'] as const) {
+          const g = gloves[side];
+          if (!g.connected) continue;
+          if (g.position.distanceTo(this._mittPos) <= hitRadius + 0.05) {
+            if (side !== step.hand) {
+              this.rearmLocked[side] = true;
+              this.rearmTimer[side] = Math.max(this.rearmTimer[side], 0.22);
+            } else if (g.speed < MIN_ACTIVE_PUNCH_SPEED) {
+              this.rearmLocked[side] = true;
+              this.rearmTimer[side] = Math.max(this.rearmTimer[side], 0.12);
+            }
+          }
+        }
+      }
     }
 
     // Update anti-double-hit rearm locks
@@ -720,9 +760,8 @@ export class MittDrillManager {
     if (!hasActivePunchMitt || !step.hand || !step.punchType) return;
 
     const origin = this._tmpPos.set(0, 0, 0);
-    const relA = new THREE.Vector3();
-    const relB = new THREE.Vector3();
     const radiusSq = hitRadius * hitRadius;
+    const wrongRadiusSq = (hitRadius * WRONG_HAND_RADIUS_SCALE) ** 2;
 
     // Test matching hand first so simultaneous guard proximity always favors the correct hand
     const order: HandSide[] = step.hand === 'left' ? ['left', 'right'] : ['right', 'left'];
@@ -731,14 +770,54 @@ export class MittDrillManager {
       const glove = gloves[side];
       if (!glove.connected || this.rearmLocked[side]) continue;
 
-      relA.subVectors(glove.prevPosition, this._mittPos);
-      relB.subVectors(glove.position, this._mittPos);
-      if (distSqPointToSegment(origin, relA, relB) > radiusSq) continue;
+      this._relA.subVectors(glove.prevPosition, this._mittPos);
+      this._relB.subVectors(glove.position, this._mittPos);
+      const dSq = distSqPointToSegment(origin, this._relA, this._relB);
+      if (dSq > radiusSq) continue;
 
       const speed = glove.speed;
       const vel = glove.velocity;
 
-      if (speed < 1.25) {
+      // Ignore passive resting or drifting guard hands completely
+      if (speed < PASSIVE_CONTACT_MIN_SPEED) continue;
+
+      // Require forward / approaching motion toward the mitt (ignore retracting or lateral drift)
+      this._toMitt.subVectors(this._mittPos, glove.prevPosition);
+      if (this._toMitt.lengthSq() >= 0.0016) {
+        this._toMitt.normalize();
+      } else {
+        this._toMitt.set(0, 0, -1);
+      }
+      const closingSpeed = vel.dot(this._toMitt);
+      if (vel.z > 0.35 || closingSpeed < MIN_CLOSING_SPEED) continue;
+
+      // Check wrong hand before WEAK so slow wrong-hand grazing never pops the mitt
+      if (side !== step.hand) {
+        const intentionalWrongPunch =
+          this.mittActiveElapsedSec >= WRONG_HAND_GRACE_SEC &&
+          dSq <= wrongRadiusSq &&
+          speed >= WRONG_HAND_MIN_SPEED &&
+          closingSpeed >= WRONG_HAND_MIN_CLOSING_SPEED &&
+          vel.z < 0.15;
+        if (!intentionalWrongPunch) continue;
+
+        const res: PunchResult = {
+          judgment: 'WRONG_HAND',
+          points: 0,
+          speed,
+          powerPct: Math.round(THREE.MathUtils.clamp((speed / 6.0) * 100, 10, 100)),
+          hand: side,
+          punchType: step.punchType,
+          powerTarget: step.power,
+          worldPos: this._mittPos.clone(),
+        };
+        this.rearmLocked[side] = true;
+        this.rearmTimer[side] = 0.28;
+        this.onTargetHit?.(res);
+        return;
+      }
+
+      if (speed < MIN_ACTIVE_PUNCH_SPEED) {
         const res: PunchResult = {
           judgment: 'WEAK',
           points: 25,
@@ -756,23 +835,6 @@ export class MittDrillManager {
         this.onTargetHit?.(res);
         this.stepIndex += 1;
         this.beginCurrentStep(comboStreak);
-        return;
-      }
-
-      if (side !== step.hand) {
-        const res: PunchResult = {
-          judgment: 'WRONG_HAND',
-          points: 0,
-          speed,
-          powerPct: Math.round(THREE.MathUtils.clamp((speed / 6.0) * 100, 10, 100)),
-          hand: side,
-          punchType: step.punchType,
-          powerTarget: step.power,
-          worldPos: this._mittPos.clone(),
-        };
-        this.rearmLocked[side] = true;
-        this.rearmTimer[side] = 0.28;
-        this.onTargetHit?.(res);
         return;
       }
 

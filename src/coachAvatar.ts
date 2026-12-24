@@ -674,7 +674,7 @@ export class BoxingCoachAvatar {
   private buildFocusMitt(side: HandSide): FocusMittRig {
     const group = new THREE.Group();
     const padPivot = new THREE.Group();
-    const padRadius = 0.148;
+    const padRadius = 0.136;
     const baseColor = side === 'left' ? LEFT_COLOR : RIGHT_COLOR;
 
     const padGeo = new THREE.CylinderGeometry(padRadius, padRadius * 1.07, 0.062, 28);
@@ -887,7 +887,7 @@ export class BoxingCoachAvatar {
   ): void {
     this.targetScale = THREE.MathUtils.clamp(calibratedHeight / 1.68, 0.82, 1.18);
     if (mode === 'mitts') {
-      this.targetPos.set(centerX, 0, centerZ - 1.24);
+      this.targetPos.set(centerX, 0, centerZ - 1.34 * this.targetScale);
       this.targetRotY = 0;
       this.stanceRingMat.opacity = 0.56;
       this.stagePoolMat.opacity = 0.36;
@@ -1199,15 +1199,15 @@ export class BoxingCoachAvatar {
           const target = isLeft ? this._targetGloveL : this._targetGloveR;
           if (hold.punchType === 'hook') {
             target.set(
-              sign * (hold.tier === 'head' ? 0.38 : 0.34),
+              sign * (hold.tier === 'head' ? 0.39 : 0.35),
               hold.tier === 'head' ? 0.53 : 0.29,
               hold.tier === 'head' ? 0.60 : 0.58
             );
           } else if (hold.punchType === 'uppercut') {
-            target.set(sign * 0.16, hold.tier === 'head' ? 0.48 : 0.29, 0.60);
+            target.set(sign * 0.20, hold.tier === 'head' ? 0.48 : 0.29, 0.60);
           } else {
             target.set(
-              sign * (hold.tier === 'head' ? 0.17 : 0.16),
+              sign * (hold.tier === 'head' ? 0.20 : 0.19),
               hold.tier === 'head' ? 0.54 : 0.28,
               hold.tier === 'head' ? 0.62 : 0.60
             );
