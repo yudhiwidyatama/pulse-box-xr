@@ -7,7 +7,8 @@
     "dev": "vite",
     "dev:quest-lan": "VITE_HTTPS=true vite",
     "build": "tsc && vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "generate:voices": "python3 scripts/generate_voice_clips.py"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",

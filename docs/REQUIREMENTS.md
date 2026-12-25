@@ -64,8 +64,10 @@ This document captures the current functional and technical requirements for **P
 2. **Action Assist & Sit Fit Mode:**
    - Independent toggles for **Squats**, **Slips**, and **Body** shots (disabled body shots promote targets to `head` height).
    - **Sit Fit** preset disables squats and slips for seated or low-impact workouts.
-3. **Spoken Coach Feedback (Web Speech API):**
+3. **Spoken Coach Feedback (Digitized `edge-tts` MP3 + Browser Web Speech API):**
    - Unlocked on user launch click (`Voice: On/Off` toggle in topbar; also follows `Sound: On/Muted`).
+   - **Meta Quest 3 / WebXR:** Always uses pre-rendered neural MP3 voice clips (`public/audio/voice/*.mp3`, generated via `edge-tts`) played through the shared WebAudio `AudioContext` so voice cues are audible even where Quest Browser mutes `speechSynthesis`.
+   - **PC Browsers:** Defaults to **Digitized** (sampled MP3) and lets users switch between **Digitized** and **Browser API** (`window.speechSynthesis`) via the Lobby `VOICE` pills or Pause modal toggle (persisted in `localStorage`).
    - **Workout Mode:** Speaks short, throttled live feedback and wall cues rather than lagging combo names — e.g. `"Duck!"`, `"Slip left!"`, `"Watch the wall!"`, `"Hit harder!"`, `"Wrong hand!"`, `"Hook wider!"`, `"Hands up!"`, `"Nice streak!"`, plus countdown, stance switch, 10-second warning, and round completion.
 4. **Daily Streak Calendar & Missions (`localStorage`):**
    - Tracks 7-day workout stamps, consecutive day streak, lifetime totals (rounds, punches, squats, kcal), and 3 daily missions (*Land 120 punches*, *Clear 8 dodges*, *Burn 15 kcal*).
@@ -98,6 +100,6 @@ This document captures the current functional and technical requirements for **P
 
 ## 5. Non-Functional & Deployment Requirements
 
-- **Zero External Media Assets:** All music grooves (including `'rift'` war-drums and D-minor bassline), focus-mitt and rift combat SFX (armor break, shield clang, fireball parry, enemy K.O.), ring bells, and voice cues are synthesized in-browser via WebAudio and Web Speech API.
+- **Zero External Runtime Dependencies:** All music grooves (including `'rift'` war-drums and D-minor bassline), focus-mitt and rift combat SFX (armor break, shield clang, fireball parry, enemy K.O.), and ring bells are synthesized in-browser via WebAudio; spoken coach cues use 87 bundled neural MP3 clips (`public/audio/voice/`, ~1.6 MB total) generated offline via `edge-tts`, with optional PC switching to the browser Web Speech API.
 - **Responsive Desktop & XR UI:** Topbar fits on a single line at `1280×712`; lobby displays 3 mode tabs, 4 arena theme pills, and a compact 2×2 routine grid with zero vertical scrollbar on `.lobby-card` and `localStorage` persistence for options and progress.
 - **HTTPS Hosting:** WebXR and WebHID require a secure context (`https://` or `localhost`). Deployed automatically to GitHub Pages on push to `main`.

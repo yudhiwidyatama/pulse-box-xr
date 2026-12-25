@@ -1079,17 +1079,17 @@ body:has(#rift-hud:not(.hidden)) .center-callout {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.28rem 0.55rem;
+  gap: 0.24rem 0.44rem;
   background: hsla(217, 22%, 12%, 0.68);
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
-  padding: 0.34rem 0.54rem;
+  padding: 0.3rem 0.5rem;
 }
 
 .opt-group {
   display: flex;
   align-items: center;
-  gap: 0.42rem;
+  gap: 0.34rem;
 }
 
 .opt-label {
@@ -1103,7 +1103,7 @@ body:has(#rift-hud:not(.hidden)) .center-callout {
 .opt-pills {
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.22rem;
   flex-wrap: wrap;
 }
 
@@ -1113,7 +1113,7 @@ body:has(#rift-hud:not(.hidden)) .center-callout {
   background: hsla(216, 20%, 16%, 0.75);
   color: var(--text-secondary);
   border-radius: 5px;
-  padding: 0.16rem 0.4rem;
+  padding: 0.14rem 0.36rem;
   font-family: var(--font-sans);
   font-size: 0.65rem;
   font-weight: 600;

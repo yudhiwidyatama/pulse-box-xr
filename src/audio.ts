@@ -22,6 +22,11 @@ export class WorkoutAudioEngine {
     }
   }
 
+  public getAudioContext(): AudioContext | null {
+    this.ensureInitialized();
+    return this.ctx;
+  }
+
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.masterGain && this.ctx) {

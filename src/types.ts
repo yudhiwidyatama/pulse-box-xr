@@ -14,6 +14,8 @@ export type StanceMode = 'orthodox' | 'southpaw' | 'auto-switch';
 
 export type ArenaTheme = 'midnight' | 'rooftop' | 'championship' | 'rift';
 
+export type VoiceEngine = 'sampled' | 'browser';
+
 export interface WorkoutOptions {
   stanceMode: StanceMode;
   allowSquats: boolean;
@@ -21,6 +23,7 @@ export interface WorkoutOptions {
   allowBodyShots: boolean;
   sitFitMode: boolean;
   voiceCoach: boolean;
+  voiceEngine: VoiceEngine;
   arenaTheme: ArenaTheme;
 }
 

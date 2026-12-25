@@ -10,7 +10,7 @@ import {
   stepToCoachMove,
 } from './coachingDrill';
 import type { CoachDrillResult, CoachDrillStep, CoachGrade } from './coachingDrill';
-import { CoachVoice } from './coachVoice';
+import { CoachVoice, isQuestBrowser } from './coachVoice';
 import { JoyConManager } from './joycon';
 import type { JoyConPunchEvent, JoyConSensitivity } from './joycon';
 import {
@@ -49,6 +49,7 @@ import type {
   RoutineStep,
   SessionStats,
   StanceMode,
+  VoiceEngine,
   WorkoutMode,
   WorkoutOptions,
   WorkoutRoutine,
@@ -68,6 +69,7 @@ class PulseBoxXrApp {
   private readonly audio: WorkoutAudioEngine;
   private readonly coachAvatar: BoxingCoachAvatar;
   private readonly coachVoice: CoachVoice;
+  private readonly questBrowser = isQuestBrowser();
   private readonly spatialHud: SpatialHud;
   private readonly mittDrill: MittDrillManager;
   private readonly riftCombat: RiftCombatManager;
@@ -190,6 +192,7 @@ class PulseBoxXrApp {
   private readonly btnPauseEnd = document.getElementById('btn-pause-end') as HTMLButtonElement;
   private readonly btnPauseEnv = document.getElementById('btn-pause-env') as HTMLButtonElement;
   private readonly btnPauseCalibrate = document.getElementById('btn-pause-calibrate') as HTMLButtonElement;
+  private readonly btnPauseVoiceEngine = document.getElementById('btn-pause-voice-engine') as HTMLButtonElement;
   private readonly btnSumEnv = document.getElementById('btn-sum-env') as HTMLButtonElement;
   private readonly btnSumCalibrate = document.getElementById('btn-sum-calibrate') as HTMLButtonElement;
   private readonly btnCoachSumEnv = document.getElementById('btn-coach-sum-env') as HTMLButtonElement;
@@ -242,6 +245,9 @@ class PulseBoxXrApp {
   private readonly optThemeRooftop = document.getElementById('opt-theme-rooftop') as HTMLButtonElement;
   private readonly optThemeChampionship = document.getElementById('opt-theme-championship') as HTMLButtonElement;
   private readonly optThemeRift = document.getElementById('opt-theme-rift') as HTMLButtonElement;
+  private readonly optVoiceGroup = document.getElementById('opt-voice-group')!;
+  private readonly optVoiceSampled = document.getElementById('opt-voice-sampled') as HTMLButtonElement;
+  private readonly optVoiceBrowser = document.getElementById('opt-voice-browser') as HTMLButtonElement;
 
   private readonly elLobbyStreakBadge = document.getElementById('lobby-streak-badge')!;
   private readonly elLobbyCalendarRow = document.getElementById('lobby-calendar-row')!;
@@ -296,7 +302,12 @@ class PulseBoxXrApp {
     this.coachAvatar = new BoxingCoachAvatar(this.scene);
     this.activeSouthpaw = this.workoutOptions.stanceMode === 'southpaw';
     this.coachAvatar.setStance(this.activeSouthpaw);
-    this.coachVoice = new CoachVoice(this.workoutOptions.voiceCoach);
+    this.coachVoice = new CoachVoice({
+      enabled: this.workoutOptions.voiceCoach,
+      engine: this.workoutOptions.voiceEngine,
+      forceSampled: this.questBrowser,
+      getAudioContext: () => this.audio.getAudioContext(),
+    });
     this.spatialHud = new SpatialHud(this.scene);
     this.mittDrill = new MittDrillManager(this.coachAvatar);
     this.riftCombat = new RiftCombatManager(this.scene);
@@ -387,6 +398,11 @@ class PulseBoxXrApp {
     };
 
     this.rig.onSessionStateChange = (inXr, mode) => {
+      this.coachVoice.setForceSampled(this.questBrowser || inXr);
+      if (inXr) {
+        this.coachVoice.unlock();
+      }
+      this.refreshWorkoutOptionsUi();
       this.setEnvironmentMode(mode);
       if (inXr && this.phase === 'lobby') {
         this.startWorkout();
@@ -1128,6 +1144,7 @@ class PulseBoxXrApp {
     });
 
     this.btnVoice.addEventListener('click', () => {
+      this.audio.ensureInitialized();
       this.workoutOptions.voiceCoach = !this.workoutOptions.voiceCoach;
       this.coachVoice.setEnabled(this.workoutOptions.voiceCoach);
       saveWorkoutOptions(this.workoutOptions);
@@ -1164,6 +1181,9 @@ class PulseBoxXrApp {
     this.optThemeRooftop.addEventListener('click', () => setArenaTheme('rooftop'));
     this.optThemeChampionship.addEventListener('click', () => setArenaTheme('championship'));
     this.optThemeRift.addEventListener('click', () => setArenaTheme('rift'));
+
+    this.optVoiceSampled.addEventListener('click', () => this.setVoiceEngine('sampled'));
+    this.optVoiceBrowser.addEventListener('click', () => this.setVoiceEngine('browser'));
 
     this.optAssistSquats.addEventListener('click', () => {
       this.workoutOptions.allowSquats = !this.workoutOptions.allowSquats;
@@ -1240,6 +1260,11 @@ class PulseBoxXrApp {
 
     this.btnPauseEnv.addEventListener('click', () => this.toggleEnvironmentMode());
     this.btnPauseCalibrate.addEventListener('click', () => this.rig.calibrateStandingPose());
+    this.btnPauseVoiceEngine.addEventListener('click', () => {
+      const next: VoiceEngine =
+        this.workoutOptions.voiceEngine === 'sampled' ? 'browser' : 'sampled';
+      this.setVoiceEngine(next);
+    });
 
     document.getElementById('btn-replay')!.addEventListener('click', () => {
       this.audio.ensureInitialized();
@@ -1402,10 +1427,39 @@ class PulseBoxXrApp {
     this.elStatusNotice.classList.remove('hidden');
   }
 
+  private setVoiceEngine(engine: VoiceEngine): void {
+    this.audio.ensureInitialized();
+    this.workoutOptions.voiceEngine = engine;
+    this.coachVoice.setEngine(engine);
+    saveWorkoutOptions(this.workoutOptions);
+    this.refreshWorkoutOptionsUi();
+    if (this.workoutOptions.voiceCoach && !this.audio.isMuted()) {
+      this.coachVoice.speak('Coach voice ready.', true);
+    }
+  }
+
   private refreshWorkoutOptionsUi(): void {
     const o = this.workoutOptions;
+    const browserSpeechSupported = this.coachVoice.isBrowserSpeechSupported();
+    const effectiveEngine = this.coachVoice.getEffectiveEngine();
+    const engineLabel = effectiveEngine === 'sampled' ? 'Digitized' : 'Browser API';
+
     this.btnVoice.textContent = `Voice: ${o.voiceCoach ? 'On' : 'Off'}`;
+    this.btnVoice.title = `Toggle Spoken Coach Callouts (${engineLabel})`;
     this.btnVoice.classList.toggle('active-toggle', o.voiceCoach);
+
+    this.optVoiceGroup.classList.toggle('hidden', this.questBrowser);
+    this.btnPauseVoiceEngine.classList.toggle('hidden', this.questBrowser);
+    this.optVoiceSampled.classList.toggle(
+      'active',
+      o.voiceEngine === 'sampled' || !browserSpeechSupported
+    );
+    this.optVoiceBrowser.classList.toggle(
+      'active',
+      o.voiceEngine === 'browser' && browserSpeechSupported
+    );
+    this.optVoiceBrowser.disabled = !browserSpeechSupported;
+    this.btnPauseVoiceEngine.textContent = `Voice: ${engineLabel}`;
 
     this.optStanceOrthodox.classList.toggle('active', o.stanceMode === 'orthodox');
     this.optStanceSouthpaw.classList.toggle('active', o.stanceMode === 'southpaw');
@@ -1599,6 +1653,12 @@ class PulseBoxXrApp {
     const mode = getRoutineMode(this.selectedRoutine);
     const isMitt = mode === 'mitt-drill';
     const isRift = mode === 'rift-combat';
+    this.coachVoice.unlock();
+    if (isMitt) {
+      this.coachVoice.preloadGroup('mitt');
+    } else if (isRift) {
+      this.coachVoice.preloadGroup('rift');
+    }
 
     this.stats = this.createEmptyStats(this.selectedRoutine);
     this.activeSteps = [...this.selectedRoutine.steps];
@@ -1836,6 +1896,8 @@ class PulseBoxXrApp {
   public startCoachingDrill(): void {
     this.audio.ensureInitialized();
     this.coachVoice.cancel();
+    this.coachVoice.unlock();
+    this.coachVoice.preloadGroup('coach');
     this.targetManager.clearAll();
     this.mittDrill.reset();
     this.riftCombat.reset();

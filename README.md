@@ -27,12 +27,22 @@ Beat-synced WebXR & PC motion boxing exercise game engineered for **Meta Quest 3
 - **Workouts, Procedural WebAudio & 3D Spatial HUD**:
   - Four routines: **Bodycombat HIIT** (126 BPM), **Fundamentals 101** (114 BPM), **Championship Burn** (136 BPM), and **Endless Pad Coach** (128 BPM adaptive).
   - Zero-dependency WebAudio BPM synthesizer and velocity-scaled leather focus-mitt punch SFX.
+  - Pre-rendered **edge-tts** neural MP3 coach voice clips (`public/audio/voice/`) for reliable audio on **Meta Quest 3 Browser** (where Web Speech API is muted), plus a **PC-only switcher** between *Digitized* and *Browser API* speech.
 
 ## Quick Start
 
 ```bash
 npm install
 npm run dev
+```
+
+To regenerate the coach voice MP3 clips after editing `src/voiceCatalog.json` (requires `edge-tts` installed in your Python environment):
+
+```bash
+python3 -m venv /tmp/edge-tts-venv && /tmp/edge-tts-venv/bin/pip install edge-tts
+/tmp/edge-tts-venv/bin/python scripts/generate_voice_clips.py --force
+# Or, when edge-tts is already on the active Python environment:
+npm run generate:voices
 ```
 
 ### Playing on PC with Nintendo Switch Joy-Cons
