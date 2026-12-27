@@ -1377,6 +1377,13 @@ export class RiftCombatManager {
       actionHint: this.actionHint,
     };
   }
+
+  public getMusicState(): { bossPhase: 0 | 1 | 2 | 3; staggerFrenzy: boolean } {
+    return {
+      bossPhase: this.active && this.enemyType === 'wyrm' ? this.wyrmPhase : 0,
+      staggerFrenzy: this.active && this.subState === 'stagger',
+    };
+  }
 }
 
 export { LANE_X, LEFT_COLOR, RIGHT_COLOR };

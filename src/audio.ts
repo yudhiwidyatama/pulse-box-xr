@@ -1,4 +1,6 @@
-import type { HitJudgment } from './types';
+import { ToneMusicEngine } from './musicEngine';
+import type { MusicDynamicState, MusicStartOptions, MusicStyle } from './musicEngine';
+import type { HitJudgment, MusicEngine } from './types';
 
 export class WorkoutAudioEngine {
   private ctx: AudioContext | null = null;
@@ -6,6 +8,12 @@ export class WorkoutAudioEngine {
   private muted = false;
 
   private lastQuarterBeatIndex = -1;
+  private musicEngine: MusicEngine = 'tone';
+  private toneAutoFallback = false;
+  private readonly toneMusic = new ToneMusicEngine();
+  private activeMusicOpts: MusicStartOptions | null = null;
+
+  public onMusicFallback?: (reason: string) => void;
 
   public ensureInitialized(): void {
     if (!this.ctx) {
@@ -29,6 +37,7 @@ export class WorkoutAudioEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    this.toneMusic.setMuted(muted);
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.72, this.ctx.currentTime, 0.02);
     }
@@ -38,14 +47,138 @@ export class WorkoutAudioEngine {
     return this.muted;
   }
 
-  public resetBeatTracker(): void {
-    this.lastQuarterBeatIndex = -1;
+  public resetBeatTracker(beatOffset = 0): void {
+    this.lastQuarterBeatIndex = beatOffset > 0 ? Math.floor(beatOffset * 4) - 1 : -1;
+  }
+
+  public setMusicEngine(engine: MusicEngine): void {
+    this.musicEngine = engine;
+    if (engine === 'tone') {
+      this.toneAutoFallback = false;
+    } else {
+      this.toneMusic.stop();
+    }
+  }
+
+  public getMusicEngine(): MusicEngine {
+    return this.musicEngine;
+  }
+
+  public getEffectiveMusicEngine(): MusicEngine {
+    return this.musicEngine === 'classic' || this.toneAutoFallback ? 'classic' : 'tone';
+  }
+
+  public didToneFallback(): boolean {
+    return this.toneAutoFallback;
+  }
+
+  public setVoiceDucking(speaking: boolean): void {
+    this.toneMusic.setVoiceDucking(speaking);
+  }
+
+  public startMusic(opts: MusicStartOptions): void {
+    this.activeMusicOpts = { ...opts };
+    const startOffset = Math.max(0, opts.startOffsetSec ?? 0);
+    this.resetBeatTracker(startOffset * (opts.bpm / 60));
+
+    if (this.getEffectiveMusicEngine() === 'tone') {
+      this.ensureInitialized();
+      if (!this.ctx || !this.toneMusic.start(this.ctx, opts)) {
+        this.toneAutoFallback = true;
+        this.onMusicFallback?.('Tone.js failed to start; switched to Classic music.');
+      }
+    }
+  }
+
+  public pauseMusic(): void {
+    this.toneMusic.pause();
+  }
+
+  public resumeMusic(currentElapsedSec: number, opts?: MusicStartOptions): void {
+    if (opts) {
+      this.activeMusicOpts = { ...opts };
+    }
+    const active = this.activeMusicOpts;
+    if (this.getEffectiveMusicEngine() === 'tone') {
+      this.ensureInitialized();
+      if (!this.ctx || !this.toneMusic.resume(this.ctx, currentElapsedSec, active ?? undefined)) {
+        this.toneAutoFallback = true;
+        if (active) {
+          this.resetBeatTracker(currentElapsedSec * (active.bpm / 60));
+        }
+        this.onMusicFallback?.('Tone.js failed to resume; switched to Classic music.');
+      }
+      return;
+    }
+    if (active) {
+      this.resetBeatTracker(currentElapsedSec * (active.bpm / 60));
+    }
+  }
+
+  public stopMusic(): void {
+    this.toneMusic.stop();
+    this.activeMusicOpts = null;
+  }
+
+  public updateMusic(songBeat: number, style: MusicStyle, dynamics: MusicDynamicState): void {
+    if (this.getEffectiveMusicEngine() === 'tone') {
+      if (this.toneMusic.hasFailed()) {
+        this.toneAutoFallback = true;
+        this.onMusicFallback?.('Tone.js stopped unexpectedly; switched to Classic music.');
+        this.resetBeatTracker(songBeat);
+        this.updateBeatGroove(songBeat, style);
+        return;
+      }
+      this.toneMusic.updateDynamics(dynamics);
+      return;
+    }
+    this.updateBeatGroove(songBeat, style);
+  }
+
+  public getActiveMusicTimeSec(): number | null {
+    if (this.getEffectiveMusicEngine() === 'tone') {
+      return this.toneMusic.getTransportSeconds(this.ctx);
+    }
+    return null;
+  }
+
+  public playCountdownRiser(durationSec: number): void {
+    if (this.muted || this.getEffectiveMusicEngine() !== 'tone') return;
+    this.ensureInitialized();
+    if (!this.ctx) return;
+    this.toneMusic.playCountdownRiser(this.ctx, durationSec);
+  }
+
+  public playSummaryChord(style: MusicStyle): void {
+    if (this.muted || this.getEffectiveMusicEngine() !== 'tone') return;
+    this.ensureInitialized();
+    if (!this.ctx) return;
+    this.toneMusic.playSummaryChord(this.ctx, style);
+  }
+
+  public playMusicEnginePreview(engine: MusicEngine): void {
+    if (this.muted) return;
+    this.ensureInitialized();
+    if (!this.ctx || !this.masterGain) return;
+    if (engine === 'tone') {
+      if (!this.toneMusic.playPreview(this.ctx)) {
+        this.toneAutoFallback = true;
+        this.onMusicFallback?.('Tone.js preview failed; switched to Classic music.');
+        const now = this.ctx.currentTime;
+        this.triggerKick(now, 0.36);
+        this.triggerBassNote(now, 55, 0.16);
+      }
+      return;
+    }
+    const now = this.ctx.currentTime;
+    this.triggerKick(now, 0.36);
+    this.triggerBassNote(now, 55, 0.16);
   }
 
   /**
    * Drives a punchy electronic workout groove synced to exact songBeat.
    */
-  public updateBeatGroove(songBeat: number, style: 'hiit' | 'gym' | 'rift' = 'hiit'): void {
+  public updateBeatGroove(songBeat: number, style: MusicStyle = 'hiit'): void {
     if (!this.ctx || !this.masterGain || this.muted || songBeat < 0) return;
 
     const sixteenth = Math.floor(songBeat * 4);

@@ -15,6 +15,7 @@ export interface CoachVoiceOptions {
   engine?: VoiceEngine;
   forceSampled?: boolean;
   getAudioContext?: () => AudioContext | null;
+  onSpeakingChange?: (speaking: boolean) => void;
 }
 
 const voiceCatalog = voiceCatalogRaw as VoiceCatalogEntry[];
@@ -65,6 +66,8 @@ export class CoachVoice {
   private engine: VoiceEngine;
   private forceSampled: boolean;
   private readonly getAudioContextFn?: () => AudioContext | null;
+  private readonly onSpeakingChange?: (speaking: boolean) => void;
+  private speakingNotified = false;
 
   private lastSpokenText = '';
   private lastSpokenAtMs = 0;
@@ -88,6 +91,7 @@ export class CoachVoice {
     this.engine = options.engine ?? 'sampled';
     this.forceSampled = options.forceSampled ?? false;
     this.getAudioContextFn = options.getAudioContext;
+    this.onSpeakingChange = options.onSpeakingChange;
 
     if (this.isBrowserSpeechSupported()) {
       this.pickVoice();
@@ -296,6 +300,12 @@ export class CoachVoice {
     }
   }
 
+  private setSpeakingState(speaking: boolean): void {
+    if (this.speakingNotified === speaking) return;
+    this.speakingNotified = speaking;
+    this.onSpeakingChange?.(speaking);
+  }
+
   private cancelSampled(): void {
     this.speakSeq += 1;
     this.pendingPlayback = false;
@@ -312,6 +322,7 @@ export class CoachVoice {
       }
     }
     this.activeSources.clear();
+    this.setSpeakingState(false);
   }
 
   private cancelBrowser(): void {
@@ -319,6 +330,7 @@ export class CoachVoice {
       window.clearTimeout(this.speakTimer);
       this.speakTimer = null;
     }
+    this.setSpeakingState(false);
     if (!this.isBrowserSpeechSupported()) return;
     try {
       window.speechSynthesis.cancel();
@@ -443,6 +455,7 @@ export class CoachVoice {
       }
 
       this.pendingPlayback = false;
+      this.setSpeakingState(true);
       let startTime = ctx.currentTime + 0.01;
       for (let i = 0; i < validBuffers.length; i++) {
         const buffer = validBuffers[i];
@@ -457,12 +470,20 @@ export class CoachVoice {
           } catch {
             // Ignore disconnect errors
           }
+          if (this.activeSources.size === 0 && !this.pendingPlayback) {
+            this.setSpeakingState(false);
+          }
         };
         source.start(startTime);
         startTime += Math.max(0.05, buffer.duration - (i < validBuffers.length - 1 ? 0.04 : 0));
       }
     } catch {
-      if (seq === this.speakSeq) this.pendingPlayback = false;
+      if (seq === this.speakSeq) {
+        this.pendingPlayback = false;
+        if (this.activeSources.size === 0) {
+          this.setSpeakingState(false);
+        }
+      }
     }
   }
 
@@ -487,10 +508,14 @@ export class CoachVoice {
         if (this.cachedVoice) {
           utter.voice = this.cachedVoice;
         }
+        utter.onstart = () => this.setSpeakingState(true);
+        utter.onend = () => this.setSpeakingState(false);
+        utter.onerror = () => this.setSpeakingState(false);
         this.lastSpokenText = text;
         this.lastSpokenAtMs = performance.now();
         synth.speak(utter);
       } catch {
+        this.setSpeakingState(false);
         // Ignore synthesis errors in restricted environments
       }
     };

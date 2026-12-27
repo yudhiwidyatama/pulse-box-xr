@@ -2,7 +2,7 @@
 
 ## 1. Tech Stack & Build
 
-- **Runtime:** TypeScript (`~7.0.2`), Vite (`^8.4.3`), Three.js (`^0.187.0`)
+- **Runtime:** TypeScript (`~7.0.2`), Vite (`^8.4.3`), Three.js (`^0.187.0`), Tone.js (`^15.1.22`)
 - **APIs:** WebXR Device API (`immersive-vr`, `immersive-ar`), WebHID API, HTML5 Gamepad API, WebAudio API, Web Speech API (`speechSynthesis`), `localStorage`
 - **Scripts ([package.json](file:///home/antigravity/pulse-box-xr/package.json)):**
   - `npm run dev` — local Vite dev server (`http://localhost:5173`)
@@ -27,6 +27,7 @@ flowchart TD
     Rift --> RiftEnt["riftEntities.ts (Procedural Enemies & VFX)"]
     Main --> Drill["coachingDrill.ts (Graded Drill Engine)"]
     Main --> Audio["audio.ts (WorkoutAudioEngine)"]
+    Audio --> Music["musicEngine.ts (ToneMusicEngine)"]
     Main --> Voice["coachVoice.ts (CoachVoice)"]
     Main --> HUD3D["spatialHud.ts (SpatialHud)"]
     Main --> Progress["progress.ts (Streak, Missions & Options)"]
@@ -81,8 +82,12 @@ flowchart TD
 - **[src/coachingDrill.ts](file:///home/antigravity/pulse-box-xr/src/coachingDrill.ts)** (~231 lines) — `buildCoachDrillSequence`, `classifyPunchDirection`, `gradeCoachPunch`, `stepToCoachMove`:
   - Generates stance- and assist-aware drill steps and grades player punches (`S` / `A` / `B` / `C`) by hand, direction vector, and speed.
 - **[src/audio.ts](file:///home/antigravity/pulse-box-xr/src/audio.ts)** — `WorkoutAudioEngine`:
-  - Beat-synced WebAudio synthesizer (`hiit`, softer `gym`, and `'rift'` war-drum / D-minor bassline grooves), velocity-scaled leather mitt impact SFX, mitt pop snaps, counter-swing whooshes, dodge chimes, metallic ring bells, plus `playArmorBreak()`, `playShieldClang()`, `playFireballParry()`, `playEnemyKo()`, and `getAudioContext()` (shared with `CoachVoice`).
+  - Audio facade combining the switchable **`Tone Synth`** (`ToneMusicEngine`) and legacy **`Classic`** raw WebAudio groove (`hiit`, softer `gym`, and `'rift'` war-drum / D-minor bassline grooves) with automatic runtime fallback to `Classic` if Tone.js ever fails.
+  - Synthesizes low-latency velocity-scaled leather mitt impact SFX, mitt pop snaps, counter-swing whooshes, dodge chimes, metallic ring bells, plus `playArmorBreak()`, `playShieldClang()`, `playFireballParry()`, `playEnemyKo()`, and `getAudioContext()` (shared with `CoachVoice` and `ToneMusicEngine`).
+- **[src/musicEngine.ts](file:///home/antigravity/pulse-box-xr/src/musicEngine.ts)** — `ToneMusicEngine`:
+  - Adaptive Tone.js procedural background music engine lazily initialized on the shared `AudioContext`, using a single sample-accurate `"16n"` `Tone.Loop` on `Tone.getTransport()`.
+  - Provides routine-specific 5-stem arrangements (kick, snare, hi-hat/metal accents, bass, chords, arpeggio lead) across all 12 routines, sidechain pumping, `gym` swing, dynamic combo/multiplier intensity layering, countdown risers, summary chords, Rift boss phase / Stagger Frenzy hooks, and `CoachVoice` ducking.
 - **[src/coachVoice.ts](file:///home/antigravity/pulse-box-xr/src/coachVoice.ts)** — `CoachVoice` & `isQuestBrowser()`:
-  - Dual-engine spoken cue player: defaults to pre-rendered neural MP3 clips (`public/audio/voice/<id>.mp3`) decoded and played via WebAudio with group preloading (`core`, `mitt`, `rift`, `coach`), multi-clip fallback, and stale-playback sequence guards; supports optional PC switching to Web Speech API (`speechSynthesis`), while automatically forcing sampled playback on Meta Quest Browser and during active WebXR sessions.
+  - Dual-engine spoken cue player: defaults to pre-rendered neural MP3 clips (`public/audio/voice/<id>.mp3`) decoded and played via WebAudio with group preloading (`core`, `mitt`, `rift`, `coach`), multi-clip fallback, and stale-playback sequence guards; supports optional PC switching to Web Speech API (`speechSynthesis`), while automatically forcing sampled playback on Meta Quest Browser and during active WebXR sessions. Emits `onSpeakingChange` callbacks for music ducking.
 - **[src/voiceCatalog.json](file:///home/antigravity/pulse-box-xr/src/voiceCatalog.json)** & **[scripts/generate_voice_clips.py](file:///home/antigravity/pulse-box-xr/scripts/generate_voice_clips.py)** — Single source of truth for all 87 spoken coach phrases (`id`, `group`, `text`, optional `ttsText`) and the `edge-tts` batch generator script (`npm run generate:voices`) producing `public/audio/voice/*.mp3`.
-- **[src/progress.ts](file:///home/antigravity/pulse-box-xr/src/progress.ts)** — `localStorage` persistence for `WorkoutOptions` (incl. `'rift'` arena theme and `voiceEngine`), 7-day calendar stamps, consecutive day streak, daily missions, and lifetime workout stats.
+- **[src/progress.ts](file:///home/antigravity/pulse-box-xr/src/progress.ts)** — `localStorage` persistence for `WorkoutOptions` (incl. `'rift'` arena theme, `voiceEngine`, and `musicEngine`), 7-day calendar stamps, consecutive day streak, daily missions, and lifetime workout stats.

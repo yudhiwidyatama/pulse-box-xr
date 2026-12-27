@@ -3,6 +3,7 @@ import type {
   EnvironmentMode,
   GamePhase,
   HeadPose,
+  MusicEngine,
   SessionStats,
   WorkoutMode,
   WorkoutRoutine,
@@ -17,6 +18,7 @@ export type SpatialActionId =
   | 'back-to-lobby'
   | 'toggle-env'
   | 'calibrate'
+  | 'toggle-music'
   | 'mode-runway'
   | 'mode-mitt'
   | 'mode-rift'
@@ -66,6 +68,7 @@ export interface SpatialMenuSyncOptions {
   selectedRoutineId: string;
   envMode: EnvironmentMode;
   calibratedHeightM: number;
+  musicEngine: MusicEngine;
   pausedFromCoaching: boolean;
   summaryKind: 'workout' | 'coaching';
 }
@@ -215,9 +218,9 @@ export class SpatialHud {
         id: 'toggle-env',
         label: 'MR / VR ARENA',
         sublabel: 'VR STUDIO',
-        x: -0.27,
+        x: -0.54,
         y: -0.62,
-        width: 0.48,
+        width: 0.46,
         height: 0.11,
         accent: '#eab308',
       },
@@ -225,11 +228,21 @@ export class SpatialHud {
         id: 'calibrate',
         label: 'CALIBRATE HEIGHT',
         sublabel: '1.68m',
-        x: 0.27,
+        x: 0,
         y: -0.62,
-        width: 0.48,
+        width: 0.46,
         height: 0.11,
         accent: '#34d399',
+      },
+      {
+        id: 'toggle-music',
+        label: 'MUSIC ENGINE',
+        sublabel: 'TONE SYNTH',
+        x: 0.54,
+        y: -0.62,
+        width: 0.46,
+        height: 0.11,
+        accent: '#38bdf8',
       },
     ]);
 
@@ -359,6 +372,7 @@ export class SpatialHud {
       opts.selectedRoutineId,
       opts.envMode,
       heightStr,
+      opts.musicEngine,
       opts.pausedFromCoaching ? 'pc' : 'pw',
       opts.summaryKind,
     ].join('|');
@@ -367,6 +381,7 @@ export class SpatialHud {
     this.lastMenuSyncKey = key;
 
     const envSub = opts.envMode === 'passthrough' ? 'MR PASSTHROUGH' : 'VR STUDIO';
+    const musicSub = opts.musicEngine === 'classic' ? 'CLASSIC' : 'TONE SYNTH';
     const modeAccent =
       opts.selectedMode === 'mitt-drill'
         ? '#eab308'
@@ -383,6 +398,9 @@ export class SpatialHud {
         this.redrawButton(btn);
       } else if (btn.id === 'calibrate') {
         btn.sublabel = heightStr;
+        this.redrawButton(btn);
+      } else if (btn.id === 'toggle-music') {
+        btn.sublabel = musicSub;
         this.redrawButton(btn);
       }
     }

@@ -2,6 +2,7 @@ import './style.css';
 import * as THREE from 'three';
 import { CombatArena, SPAWN_Z, STRIKE_ZONE_Z } from './arena';
 import { WorkoutAudioEngine } from './audio';
+import type { MusicDynamicState, MusicStyle } from './musicEngine';
 import { BoxingCoachAvatar } from './coachAvatar';
 import {
   buildCoachDrillSequence,
@@ -44,6 +45,7 @@ import type {
   EnvironmentMode,
   GamePhase,
   HandSide,
+  MusicEngine,
   PunchResult,
   PunchType,
   RoutineStep,
@@ -193,6 +195,7 @@ class PulseBoxXrApp {
   private readonly btnPauseEnv = document.getElementById('btn-pause-env') as HTMLButtonElement;
   private readonly btnPauseCalibrate = document.getElementById('btn-pause-calibrate') as HTMLButtonElement;
   private readonly btnPauseVoiceEngine = document.getElementById('btn-pause-voice-engine') as HTMLButtonElement;
+  private readonly btnPauseMusicEngine = document.getElementById('btn-pause-music-engine') as HTMLButtonElement;
   private readonly btnSumEnv = document.getElementById('btn-sum-env') as HTMLButtonElement;
   private readonly btnSumCalibrate = document.getElementById('btn-sum-calibrate') as HTMLButtonElement;
   private readonly btnCoachSumEnv = document.getElementById('btn-coach-sum-env') as HTMLButtonElement;
@@ -248,6 +251,8 @@ class PulseBoxXrApp {
   private readonly optVoiceGroup = document.getElementById('opt-voice-group')!;
   private readonly optVoiceSampled = document.getElementById('opt-voice-sampled') as HTMLButtonElement;
   private readonly optVoiceBrowser = document.getElementById('opt-voice-browser') as HTMLButtonElement;
+  private readonly optMusicTone = document.getElementById('opt-music-tone') as HTMLButtonElement;
+  private readonly optMusicClassic = document.getElementById('opt-music-classic') as HTMLButtonElement;
 
   private readonly elLobbyStreakBadge = document.getElementById('lobby-streak-badge')!;
   private readonly elLobbyCalendarRow = document.getElementById('lobby-calendar-row')!;
@@ -299,6 +304,15 @@ class PulseBoxXrApp {
     this.joycon = new JoyConManager();
     this.targetManager = new TargetAndObstacleManager(this.scene);
     this.audio = new WorkoutAudioEngine();
+    this.audio.setMusicEngine(this.workoutOptions.musicEngine);
+    this.audio.onMusicFallback = (reason) => {
+      console.warn('[PulseBoxXR]', reason);
+      this.refreshWorkoutOptionsUi();
+      this.syncSpatialHudMenuState();
+      if (this.phase === 'lobby') {
+        this.showNotice('Tone Synth unavailable — using Classic music.');
+      }
+    };
     this.coachAvatar = new BoxingCoachAvatar(this.scene);
     this.activeSouthpaw = this.workoutOptions.stanceMode === 'southpaw';
     this.coachAvatar.setStance(this.activeSouthpaw);
@@ -307,6 +321,7 @@ class PulseBoxXrApp {
       engine: this.workoutOptions.voiceEngine,
       forceSampled: this.questBrowser,
       getAudioContext: () => this.audio.getAudioContext(),
+      onSpeakingChange: (speaking) => this.audio.setVoiceDucking(speaking),
     });
     this.spatialHud = new SpatialHud(this.scene);
     this.mittDrill = new MittDrillManager(this.coachAvatar);
@@ -456,6 +471,10 @@ class PulseBoxXrApp {
         this.toggleEnvironmentMode();
       } else if (action === 'calibrate') {
         this.rig.calibrateStandingPose();
+      } else if (action === 'toggle-music') {
+        const next: MusicEngine =
+          this.audio.getEffectiveMusicEngine() === 'tone' ? 'classic' : 'tone';
+        this.setMusicEngine(next);
       } else if (action === 'mode-runway') {
         this.setMode('runway');
       } else if (action === 'mode-mitt') {
@@ -1184,6 +1203,8 @@ class PulseBoxXrApp {
 
     this.optVoiceSampled.addEventListener('click', () => this.setVoiceEngine('sampled'));
     this.optVoiceBrowser.addEventListener('click', () => this.setVoiceEngine('browser'));
+    this.optMusicTone.addEventListener('click', () => this.setMusicEngine('tone'));
+    this.optMusicClassic.addEventListener('click', () => this.setMusicEngine('classic'));
 
     this.optAssistSquats.addEventListener('click', () => {
       this.workoutOptions.allowSquats = !this.workoutOptions.allowSquats;
@@ -1264,6 +1285,11 @@ class PulseBoxXrApp {
       const next: VoiceEngine =
         this.workoutOptions.voiceEngine === 'sampled' ? 'browser' : 'sampled';
       this.setVoiceEngine(next);
+    });
+    this.btnPauseMusicEngine.addEventListener('click', () => {
+      const next: MusicEngine =
+        this.audio.getEffectiveMusicEngine() === 'tone' ? 'classic' : 'tone';
+      this.setMusicEngine(next);
     });
 
     document.getElementById('btn-replay')!.addEventListener('click', () => {
@@ -1399,9 +1425,40 @@ class PulseBoxXrApp {
       selectedRoutineId: this.selectedRoutine.id,
       envMode: this.arena.getEnvironmentMode(),
       calibratedHeightM: this.rig.head.calibratedHeight,
+      musicEngine: this.audio.getEffectiveMusicEngine(),
       pausedFromCoaching: this.pausedFromPhase === 'coaching',
       summaryKind: this.lastSummaryKind,
     });
+  }
+
+  private getCurrentMusicStyle(): MusicStyle {
+    const mode = getRoutineMode(this.selectedRoutine);
+    return mode === 'rift-combat' ? 'rift' : mode === 'mitt-drill' ? 'gym' : 'hiit';
+  }
+
+  private setMusicEngine(engine: MusicEngine): void {
+    this.audio.ensureInitialized();
+    this.workoutOptions.musicEngine = engine;
+    saveWorkoutOptions(this.workoutOptions);
+    this.audio.setMusicEngine(engine);
+
+    if (this.phase === 'playing') {
+      if (engine === 'tone') {
+        this.audio.startMusic({
+          bpm: this.selectedRoutine.bpm,
+          style: this.getCurrentMusicStyle(),
+          routineId: this.selectedRoutine.id,
+          startOffsetSec: this.stats.elapsedSeconds,
+        });
+      } else {
+        this.audio.resetBeatTracker(this.stats.elapsedSeconds * (this.selectedRoutine.bpm / 60));
+      }
+    } else if (this.phase === 'lobby') {
+      this.audio.playMusicEnginePreview(engine);
+    }
+
+    this.refreshWorkoutOptionsUi();
+    this.syncSpatialHudMenuState();
   }
 
   private setEnvironmentMode(mode: EnvironmentMode): void {
@@ -1460,6 +1517,14 @@ class PulseBoxXrApp {
     );
     this.optVoiceBrowser.disabled = !browserSpeechSupported;
     this.btnPauseVoiceEngine.textContent = `Voice: ${engineLabel}`;
+
+    const musicPref = o.musicEngine;
+    const musicFallback = this.audio.didToneFallback() && musicPref === 'tone';
+    this.optMusicTone.classList.toggle('active', musicPref === 'tone' && !musicFallback);
+    this.optMusicClassic.classList.toggle('active', musicPref === 'classic' || musicFallback);
+    this.btnPauseMusicEngine.textContent = musicFallback
+      ? 'Music: Classic (Fallback)'
+      : `Music: ${musicPref === 'classic' ? 'Classic' : 'Tone Synth'}`;
 
     this.optStanceOrthodox.classList.toggle('active', o.stanceMode === 'orthodox');
     this.optStanceSouthpaw.classList.toggle('active', o.stanceMode === 'southpaw');
@@ -1632,6 +1697,7 @@ class PulseBoxXrApp {
   }
 
   public startWorkout(): void {
+    this.audio.stopMusic();
     this.audio.ensureInitialized();
     this.audio.resetBeatTracker();
     this.coachVoice.cancel();
@@ -1688,6 +1754,7 @@ class PulseBoxXrApp {
     this.phase = 'countdown';
     this.countdownSec = 2.4;
     this.lastCountdownInt = -1;
+    this.audio.playCountdownRiser(this.countdownSec);
 
     this.elLobby.classList.add('hidden');
     this.elSummaryModal.classList.add('hidden');
@@ -1759,6 +1826,7 @@ class PulseBoxXrApp {
     }
     this.pausedFromPhase = this.phase;
     this.phase = 'paused';
+    this.audio.pauseMusic();
     this.coachVoice.cancel();
     this.rig.setAutoDodge(false, 0);
     this.btnPauseRound.textContent = 'Resume';
@@ -1785,6 +1853,13 @@ class PulseBoxXrApp {
   private resumeWorkout(): void {
     if (this.phase !== 'paused') return;
     this.phase = this.pausedFromPhase;
+    if (this.pausedFromPhase === 'playing') {
+      this.audio.resumeMusic(this.stats.elapsedSeconds, {
+        bpm: this.selectedRoutine.bpm,
+        style: this.getCurrentMusicStyle(),
+        routineId: this.selectedRoutine.id,
+      });
+    }
     this.btnPauseRound.textContent = 'Pause';
     this.elPauseModal.classList.add('hidden');
     this.showTransientCallout('RESUMED!', 0.75);
@@ -1798,6 +1873,7 @@ class PulseBoxXrApp {
     this.lastSummaryKind = 'workout';
     this.coachSummaryBanner = '';
     this.phase = 'summary';
+    this.audio.stopMusic();
     this.targetManager.clearAll();
     this.mittDrill.reset();
     if (wasRift) {
@@ -1814,6 +1890,7 @@ class PulseBoxXrApp {
       this.coachAvatar.triggerCelebration('victory');
     }
     this.audio.playRingBell(3);
+    this.audio.playSummaryChord(this.getCurrentMusicStyle());
     this.coachVoice.speak(wasRift ? 'Battle complete! Great fight!' : 'Round complete! Great work!', true);
 
     this.progressSnapshot = recordCompletedWorkout(this.stats);
@@ -1857,6 +1934,7 @@ class PulseBoxXrApp {
 
   private returnToLobby(): void {
     this.phase = 'lobby';
+    this.audio.stopMusic();
     this.coachSummaryBanner = '';
     this.targetManager.clearAll();
     this.mittDrill.reset();
@@ -1894,6 +1972,7 @@ class PulseBoxXrApp {
   }
 
   public startCoachingDrill(): void {
+    this.audio.stopMusic();
     this.audio.ensureInitialized();
     this.coachVoice.cancel();
     this.coachVoice.unlock();
@@ -2330,6 +2409,12 @@ class PulseBoxXrApp {
       if (this.countdownSec <= 0) {
         this.phase = 'playing';
         this.audio.playRingBell(1);
+        this.audio.startMusic({
+          bpm: this.selectedRoutine.bpm,
+          style: this.getCurrentMusicStyle(),
+          routineId: this.selectedRoutine.id,
+          startOffsetSec: 0,
+        });
         this.showTransientCallout('BOX!', 0.85);
         this.coachVoice.speak('Box!', true);
         const startMode = getRoutineMode(this.selectedRoutine);
@@ -2420,6 +2505,15 @@ class PulseBoxXrApp {
     const isMitt = mode === 'mitt-drill';
     const isRift = mode === 'rift-combat';
     this.stats.elapsedSeconds += dt;
+    const musicSec = this.audio.getActiveMusicTimeSec();
+    if (
+      musicSec !== null &&
+      Number.isFinite(musicSec) &&
+      Math.abs(musicSec - this.stats.elapsedSeconds) > 0.004 &&
+      Math.abs(musicSec - this.stats.elapsedSeconds) < 0.6
+    ) {
+      this.stats.elapsedSeconds += (musicSec - this.stats.elapsedSeconds) * Math.min(1, dt * 8);
+    }
 
     this.stats.kcalBurned += (routine.estimatedKcalPerMin / 60) * dt * 0.42;
 
@@ -2454,8 +2548,17 @@ class PulseBoxXrApp {
     const beatsPerSec = routine.bpm / 60;
     const songBeat = this.stats.elapsedSeconds * beatsPerSec;
     const beatPhase = songBeat % 1;
+    const musicStyle: MusicStyle = isRift ? 'rift' : isMitt ? 'gym' : 'hiit';
+    const riftMusic = isRift ? this.riftCombat.getMusicState() : undefined;
+    const dynamics: MusicDynamicState = {
+      multiplier: this.stats.multiplier,
+      combo: this.stats.combo,
+      finalTenSec: this.announcedTenSec,
+      bossPhase: riftMusic?.bossPhase,
+      staggerFrenzy: riftMusic?.staggerFrenzy,
+    };
 
-    this.audio.updateBeatGroove(songBeat, isRift ? 'rift' : isMitt ? 'gym' : 'hiit');
+    this.audio.updateMusic(songBeat, musicStyle, dynamics);
     this.arena.updateBeatPulse(beatPhase, this.stats.multiplier);
 
     if (isMitt) {

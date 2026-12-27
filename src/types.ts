@@ -16,6 +16,8 @@ export type ArenaTheme = 'midnight' | 'rooftop' | 'championship' | 'rift';
 
 export type VoiceEngine = 'sampled' | 'browser';
 
+export type MusicEngine = 'tone' | 'classic';
+
 export interface WorkoutOptions {
   stanceMode: StanceMode;
   allowSquats: boolean;
@@ -24,6 +26,7 @@ export interface WorkoutOptions {
   sitFitMode: boolean;
   voiceCoach: boolean;
   voiceEngine: VoiceEngine;
+  musicEngine: MusicEngine;
   arenaTheme: ArenaTheme;
 }
 

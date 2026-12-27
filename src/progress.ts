@@ -87,6 +87,7 @@ export const DEFAULT_WORKOUT_OPTIONS: WorkoutOptions = {
   sitFitMode: false,
   voiceCoach: true,
   voiceEngine: 'sampled',
+  musicEngine: 'tone',
   arenaTheme: 'midnight',
 };
 
@@ -171,6 +172,7 @@ export function loadWorkoutOptions(): WorkoutOptions {
       sitFitMode: Boolean(parsed.sitFitMode),
       voiceCoach: parsed.voiceCoach !== false,
       voiceEngine: parsed.voiceEngine === 'browser' ? 'browser' : 'sampled',
+      musicEngine: parsed.musicEngine === 'classic' ? 'classic' : 'tone',
       arenaTheme:
         parsed.arenaTheme === 'rooftop' ||
         parsed.arenaTheme === 'championship' ||
